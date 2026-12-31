@@ -35,10 +35,10 @@ def sources():
     record={s:sha(s) for s in extra if Path(s).is_file()}
     record['template']=sha(TEMPLATE)
     for path in sorted(BASE.iterdir()):
-        if path.suffix in ['.py','.cjs']:record['scripts/'+path.name]=sha(path)
+        if path.suffix=='.py':record['scripts/'+path.name]=sha(path)
     return record
 def browser(path):
-    subprocess.run(['node',str(BASE/'browser.cjs'),str(path)],check=True)
+    subprocess.run([sys.executable,'-B',str(BASE/'browser.py'),str(path)],check=True)
     ui=read(path.stem+'-ui.json');a=read('audit.json')
     check(ui['sha256']==sha(path) and not ui['fail'],'wrong browser result')
     for key in ['paragraphs','units','marks','notes','refs','scans']:
@@ -83,6 +83,8 @@ def deliver(dest):
         raise
     return {'verified':f.name,'sha256':sha(f)}
 if __name__=='__main__':
+    from reader import utf8_stdio
+    utf8_stdio()
     p=argparse.ArgumentParser(description=__doc__);cmd=p.add_subparsers(dest='op',required=True)
     cmd.add_parser('route');cmd.add_parser('status')
     cmd.add_parser('build').add_argument('--first',type=int,default=1)

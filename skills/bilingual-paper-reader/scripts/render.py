@@ -30,7 +30,7 @@ def fill(shell,content,dest,pdf=None,first=1,fix_first=False):
     for src in [shell,content,pdf]:
         if src:check(dest.resolve()!=Path(src).resolve(),'do not overwrite inputs')
     t=Path(shell).read_text(encoding='utf8')
-    data=json.loads(Path(content).read_text(encoding='utf8'))
+    data=json.loads(Path(content).read_text(encoding='utf-8-sig'))
     data.pop('audit',None)
     check(isinstance(data.get('blocks'),list) and data['blocks'] and data.get('title'),'empty input')
     tag='<script id="paper-data" type="application/json">'
@@ -72,9 +72,11 @@ def fill(shell,content,dest,pdf=None,first=1,fix_first=False):
     t=t.replace(tag+'{}</script>',tag+raw+'</script>',1)
     t=re.sub(r'<title>.*?</title>',lambda _:'<title>'+html.escape(data['title'])+' · 原文精读</title>',t,count=1)
     check(json.loads(t.partition(tag)[2].partition('</script>')[0])==data,'JSON roundtrip failure')
-    dest.parent.mkdir(parents=True,exist_ok=True);dest.write_text(t,encoding='utf8')
+    dest.parent.mkdir(parents=True,exist_ok=True);dest.write_text(t,encoding='utf8',newline='\n')
     print(dest.name,len(data.get('pages',[])),'pages',sum(len(b.get('units',[])) for b in data['blocks']),'units',dest.stat().st_size)
 if __name__=='__main__':
+    from reader import utf8_stdio
+    utf8_stdio()
     p=argparse.ArgumentParser(description=__doc__)
     for k in ['template','data','output']:p.add_argument(k)
     p.add_argument('--pdf');p.add_argument('--first',type=int,default=1)

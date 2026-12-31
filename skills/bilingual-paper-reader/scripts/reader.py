@@ -3,13 +3,15 @@
 Use 'start file.pdf work', prepare layout.json and bib.json, then 'plan'. The remaining commands run in work.
 """
 import argparse, hashlib, json, sys, re, os, tempfile, collections
-if sys.platform not in ('darwin','linux'):
-    sys.exit('STOP: 请在 macOS 或 Linux 运行，环境检查见 scripts/doctor.py')
-try:
-    import fcntl
-except ImportError:
-    sys.exit('STOP: 缺少 fcntl，请运行 scripts/doctor.py')
+from contextlib import contextmanager
 from pathlib import Path
+
+def utf8_stdio():
+    # Windows pipes default to the system code page, even with a UTF-8 console.
+    if sys.stdin is not None:sys.stdin.reconfigure(encoding='utf-8')
+    sys.stdout.reconfigure(encoding='utf-8',newline='\n')
+    sys.stderr.reconfigure(encoding='utf-8',errors='backslashreplace')
+
 def encode(v):
     return json.dumps(v,sort_keys=True,separators=(',',':'),ensure_ascii=False)
 def fp(v):return hashlib.sha256(encode(v).encode()).hexdigest()
@@ -21,11 +23,11 @@ def unique(pairs):
     for k,v in pairs:
         check(k not in d,'duplicate key: '+k);d[k]=v
     return d
-def dec(s):return json.loads(s,object_pairs_hook=unique)
+def dec(s):return json.loads(s.removeprefix('\ufeff'),object_pairs_hook=unique)
 def read(f):return dec(Path(f).read_text(encoding='utf8'))
 def save(f,txt):
     f=Path(f)
-    with tempfile.NamedTemporaryFile('w',dir=f.parent,encoding='utf8',delete=False) as t:
+    with tempfile.NamedTemporaryFile('w',dir=f.parent,encoding='utf8',newline='\n',delete=False) as t:
         t.write(txt);t.flush();os.fsync(t.fileno())
     os.replace(t.name,f)
 def put(f,v):save(f,encode(v)+'\n')
@@ -211,10 +213,27 @@ def next_packet(m,lane):
     jobs,done,prev,_=lane_history(m,lane)
     if len(jobs)==len(done):return {'complete':True,'lane':lane,'batches':len(done)}
     return jobs[len(done)]
+@contextmanager
+def submit_lock(lane):
+    if os.name=='nt':
+        import msvcrt
+        # Windows locks block reads too. Keep a stable sidecar even after unlock.
+        with open(f'.lane{lane}.lock','a+b') as lock:
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(),msvcrt.LK_LOCK,1)
+            try:
+                yield
+            finally:
+                msvcrt.locking(lock.fileno(),msvcrt.LK_UNLCK,1)
+    else:
+        import fcntl
+        with open('plan.json','rb') as lock:
+            fcntl.flock(lock,fcntl.LOCK_EX)
+            yield
+
 def submit(m,lane,payload):
     # One writer per lane. Readers always see an old or new complete file.
-    with open('plan.json','rb') as lock:
-        fcntl.flock(lock,fcntl.LOCK_EX)
+    with submit_lock(lane):
         jobs,done,prev,path=lane_history(m,lane)
         if done and done[-1]['ticket']==payload.get('ticket'):
             check(done[-1]['answers']==payload.get('answers'),'conflicting replay')
@@ -224,7 +243,8 @@ def submit(m,lane,payload):
         v={'answers':payload['answers'],'ticket':j['ticket'],'batch':j['batch'],'prev':prev}
         if j['over']:v['oversize_ok']=True
         v['receipt']=fp(v)
-        save(path,(path.read_text(encoding='utf8') if path.exists() else '')+encode(v)+'\n')
+        history=path.read_bytes().decode('utf8') if path.exists() else ''
+        save(path,history+encode(v)+'\n')
         return {'committed':j['batch'],'lane':lane,'remaining':len(jobs)-len(done)-1}
 def status():
     m=frozen();result=[]
@@ -263,6 +283,7 @@ def main():
     elif args.op=='check':v={'checked':len(result(frozen()))}
     print(encode(v))
 if __name__=='__main__':
+    utf8_stdio()
     try:main()
     except ImportError as e:sys.exit('STOP: check dependencies with doctor.py: '+str(e))
     except (OSError,ValueError,KeyError,TypeError,IndexError) as e:sys.exit('STOP: '+str(e))

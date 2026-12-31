@@ -16,6 +16,72 @@ class Cases(unittest.TestCase):
         Path('primary.txt').write_text(''.join(f'[PAGE {i:02d}]\n{s}\n' for i,s in enumerate(texts,1)),encoding='utf8')
         return dict(pages=len(texts),manifest=[dict(text_hash=hashlib.sha256(s.encode()).hexdigest()) for s in texts])
 
+    def test_setup_reuse_and_browser_fallback(self):
+        import setup
+        ready=dict(ok=True,missing=[],errors=[])
+        absent=dict(ok=False,missing=[],errors=['browser'],needs_browser=True)
+        with patch.dict(os.environ,{},clear=False),patch.object(setup,'run') as run:
+            with patch.object(setup,'probe',return_value=ready):
+                self.assertEqual(setup.prepare(),ready)
+                run.assert_not_called()
+            with patch.object(setup,'probe',side_effect=[absent,ready]):
+                self.assertEqual(setup.prepare(),ready)
+                self.assertEqual(run.call_count,1)
+                self.assertEqual(run.call_args.args[1:],('-m','playwright','install','--only-shell','chromium'))
+            run.reset_mock()
+            with patch.object(setup,'probe',return_value=dict(absent,needs_browser=False)):
+                self.assertFalse(setup.prepare()['ok'])
+                run.assert_not_called()
+
+    def test_setup_explicit_browser_and_windows_paths(self):
+        import doctor
+        with self.assertRaises(ValueError):
+            list(doctor.browsers('win32',{'CHROME_BIN':'relative.exe'}))
+        self.assertEqual(list(doctor.browsers('linux',{'CHROME_BIN':sys.executable})),[sys.executable])
+        locations=list(doctor.browsers('win32',{'ProgramFiles':'root','ProgramFiles(x86)':'x86','LOCALAPPDATA':'local'}))
+        self.assertIn(str(Path('root/Google/Chrome/Application/chrome.exe')),locations)
+        self.assertIn(str(Path('x86/Microsoft/Edge/Application/msedge.exe')),locations)
+        self.assertIn(str(Path('local/Microsoft/Edge/Application/msedge.exe')),locations)
+        self.assertIsNone(locations[-1])
+
+    def test_concurrent_submit_and_resume(self):
+        import subprocess
+        from concurrent.futures import ThreadPoolExecutor
+        Path('source.pdf').write_bytes(b'fixture')
+        self.source('A\nB')
+        reader.put('inventory.json',dict(sha256=reader.sha('source.pdf'),pages=1))
+        reader.put('layout.json',dict(blocks=[dict(pg=1,en=x) for x in ('A','B')]))
+        reader.put('bib.json',dict(refs=[]))
+        reader.put('glossary.json',{})
+        reader.plan(620,1,1)
+        plan=reader.frozen()
+        first,second=plan['jobs']
+        def send(zh):
+            payload=dict(ticket=first['ticket'],answers={'b001':zh})
+            p=subprocess.run([sys.executable,'-B',reader.__file__,'submit','1'],
+                             env=dict(os.environ,PYTHONIOENCODING='ascii'),timeout=20,
+                             input=reader.encode(payload),encoding='utf8',capture_output=True)
+            if p.returncode:
+                self.assertIn('conflicting replay',p.stderr)
+                return 'conflict'
+            reply=reader.dec(p.stdout)
+            if reply.get('committed')==first['batch']:return 'committed'
+            self.assertEqual(reply,{'already_committed':first['batch']})
+            return 'replay'
+        with ThreadPoolExecutor(4) as pool:
+            outcomes=list(pool.map(send,['甲𝑥','乙𝑥']*2))
+        self.assertCountEqual(outcomes,['committed','replay','conflict','conflict'])
+        lane=Path('lane1.jsonl')
+        saved=lane.read_bytes()
+        self.assertEqual(saved.count(b'\n'),1)
+        self.assertNotIn(b'\r',saved)
+        self.assertIn(reader.dec(saved.decode())['answers']['b001'],('甲𝑥','乙𝑥'))
+        saved=saved.replace(b'\n',b'\r\n')  # Preserve existing receipt bytes on resume.
+        lane.write_bytes(saved)
+        reader.submit(plan,1,dict(ticket=second['ticket'],answers={'b002':'后续'}))
+        self.assertTrue(lane.read_bytes().startswith(saved))
+        self.assertEqual(reader.result(reader.frozen())['b002'],'后续')
+
     def test_literal_page_marker(self):
         raw=['First\n[PAGE 02]\nStill first','Second']
         self.assertEqual(source_check.pages(self.source(*raw)),raw)

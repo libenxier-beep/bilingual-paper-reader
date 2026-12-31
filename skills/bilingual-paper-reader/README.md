@@ -34,9 +34,13 @@ Agent 负责还原版面、翻译和校对。脚本负责组织批次、检查�
 
 ## 制作端安装
 
-需要 macOS 或 Linux、Python 3.10+、Node.js、npm 和本机 Chrome。请按[仓库安装说明](../../README.md#安装)在技能目录运行 `bash setup.sh`。安装成功后，`PY` 指向技能内的 `.venv/bin/python`，`SK` 指向本技能目录。
+直接把 PDF 和这句话发给可运行本地命令的 Agent。
 
-制作步骤见 [SKILL.md](SKILL.md)。脚本负责整理和验证，翻译和旁注由 Agent 完成。
+```text
+请从 https://github.com/libenxier-beep/bilingual-paper-reader 安装或复用 skills/bilingual-paper-reader，按 SKILL.md 自动检查环境，缺什么就补什么，然后把附件 PDF 做成可离线阅读的英中双语精读 HTML，保留原文、图表和原页，验收通过后交付。
+```
+
+已有本技能时，直接说“用 $bilingual-paper-reader 制作这篇论文”即可。支持 Windows、macOS、Linux。初次补依赖需联网。手动运行 `python scripts/setup.py` 可检测并配置，详见[环境说明](references/installation.md)。脚本负责提取、排版和验收，翻译与旁注由 Agent 完成。[制作步骤](SKILL.md)
 
 ### 版面复杂时
 

@@ -7,10 +7,10 @@ from reportlab.pdfgen.canvas import Canvas
 scripts=Path(__file__).resolve().parent.parent/'scripts'
 def dump(v):return json.dumps(v,ensure_ascii=False)
 with tempfile.TemporaryDirectory() as tmp:
-    root=Path(tmp);w=root/'job'
+    root=Path(tmp);w=root/'论文 job'
     def write(k,v):(w/k).write_text(dump(v),encoding='utf8')
     def invoke(file,*args,data=None,cwd=w,fail=None):
-        proc=subprocess.run([sys.executable,'-B',str(scripts/file),*args],input=dump(data),text=True,cwd=cwd,capture_output=True)
+        proc=subprocess.run([sys.executable,'-B',str(scripts/file),*args],input=dump(data),encoding='utf8',cwd=cwd,capture_output=True)
         if fail:
             assert proc.returncode!=0 and fail in proc.stderr,proc.stderr
             return
@@ -29,7 +29,7 @@ with tempfile.TemporaryDirectory() as tmp:
     pdf.drawString(54,540,'Case     Value')
     pdf.drawString(54,520,'A          0.020')
     pdf.showPage();pdf.save()
-    runner('start','mini.pdf','job',cwd=root)
+    runner('start','mini.pdf',w.name,cwd=root)
     route=pipe('route')
     assert 'one lane' in route['next'] and not (w/'layout-hints.json').exists()
     subprocess.run([sys.executable,'-B',str(scripts/'layout_hints.py'),'--pages','1'],cwd=w,check=True,capture_output=True)
@@ -79,13 +79,13 @@ with tempfile.TemporaryDirectory() as tmp:
     n=len(invoke('rehearse.py')['passed'])
     h=pipe('build')['html']
     def evidence(*args):
-        t=subprocess.check_output([sys.executable,'-B',str(scripts/'evidence.py'),*args],cwd=w,text=True)
+        t=subprocess.check_output([sys.executable,'-B',str(scripts/'evidence.py'),*args],cwd=w,encoding='utf8')
         return [json.loads(line) for line in t.splitlines()]
     assert len(evidence('--all'))==8
     assert evidence('--ids','b006')[-1]['rows'][1]==['A','0.020']
     html=(w/'candidate.html').read_text(encoding='utf8')
     assert '<template id="prompt">' not in html and '复制 Prompt' not in html
-    ui=json.loads((w/'candidate-ui.json').read_text())
+    ui=json.loads((w/'candidate-ui.json').read_text(encoding='utf8'))
     assert ui['coverage']['tables'] and ui['content']['tableRows']==[2] and ui['coverage']['positions']
     assert ui['content']['scanControls'] and ui['coverage']['intro'] and ui['coverage']['turns']
     assert ui['content']['expectScans']==ui['content']['scans']==ui['coverage']['decoded']==1
@@ -102,7 +102,7 @@ with tempfile.TemporaryDirectory() as tmp:
     write('no-version.json',{k:v for k,v in d.items() if k!='book'})
     invoke('check_review.py','no-version.json',fail='missing or different review draft')
     write('review-gap.json',dict(d,checked=sorted(seen)+['b006']))
-    result=subprocess.run([sys.executable,'-B',str(scripts/'check_review.py'),'review-gap.json'],cwd=w,text=True,capture_output=True)
+    result=subprocess.run([sys.executable,'-B',str(scripts/'check_review.py'),'review-gap.json'],cwd=w,encoding='utf8',capture_output=True)
     assert result.returncode==2 and json.loads(result.stdout)['missing']==['front']
     assert invoke('check_review.py','review-ok.json')['reviewed']==7
     assert not evidence('--pending')[0]['primary']
@@ -124,9 +124,9 @@ with tempfile.TemporaryDirectory() as tmp:
     write('review-ok.json',dict(d,limits='changed'))
     pipe('deliver','TEST.html',fail='reports missing or changed')
     write('review-ok.json',d)
-    delivered=pipe('deliver',str(root/'TEST.html'))
-    assert delivered['sha256']==h and (root/'TEST.html').read_bytes()==(w/'candidate.html').read_bytes()
-    assert json.loads((w/'TEST-ui.json').read_text())['coverage']['intro']
+    delivered=pipe('deliver',str(root/'精读 TEST.html'))
+    assert delivered['sha256']==h and (root/'精读 TEST.html').read_bytes()==(w/'candidate.html').read_bytes()
+    assert json.loads((w/'精读 TEST-ui.json').read_text(encoding='utf8'))['coverage']['intro']
     # A clean follow-up review cannot erase a previously accepted finding.
     edit=dict(d,book=delta['book'],checked=['b002'],issues=[
         dict(id='b002',part='zh',old='作标签',new='作为标记',why='检查该处用词')])
@@ -142,7 +142,7 @@ with tempfile.TemporaryDirectory() as tmp:
     write('decision.json',dict(release,html=h,resolutions={'edit.json#1':dict(action='keep',why='标签吻合原词 label')}))
     assert pipe('status')['next']=='eligible for delivery'
 
-    before=next(r['before'] for r in map(json.loads,(w/'review.jsonl').read_text().splitlines()) if r['id']=='b002')
+    before=next(r['before'] for r in map(json.loads,(w/'review.jsonl').read_text(encoding='utf8').splitlines()) if r['id']=='b002')
     def revise(zh,report):
         write('corrections.json',dict(b002=dict(before=before,after=zh,why='核对标签和图号')))
         invoke('assemble.py')
@@ -159,7 +159,7 @@ with tempfile.TemporaryDirectory() as tmp:
     write('decision.json',dict(release,html=pipe('build')['html'],resolutions=decisions))
     assert pipe('status')['next']=='eligible for delivery'
     write('fresh.json',dict(d,book=evidence('--all')[0]['book']))
-    receipt=json.loads((w/'review-pass.json').read_text())
+    receipt=json.loads((w/'review-pass.json').read_text(encoding='utf8'))
     del receipt['findings']  # Legacy receipts have only the original report hashes.
     write('review-pass.json',receipt)
     assert invoke('check_review.py','--full','fresh.json')['requires_decision']==['edit.json#1']

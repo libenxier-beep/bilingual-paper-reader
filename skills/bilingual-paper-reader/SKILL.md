@@ -11,12 +11,13 @@ description: 将授权的英文论文 PDF 从原件做成可离线阅读的单�
 
 默认单人分批制作，无须编排插件或 workflow.json。需要交接才规划多路。读者直接打开 HTML 即可。
 
-若已运行 setup.sh，优先使用技能目录下的 .venv/bin/python 作为 PY。Linux 请将 CHROME_BIN 设为本机 Chrome 的绝对路径。若用户请求安装配置，在技能目录执行 bash setup.sh 并核实 doctor 输出。已有同名技能时不得直接覆盖。
+每次开始制作或续做，主控在技能目录先运行一次 `python -B scripts/setup.py`，无需用户手动配置。已有技能内环境优先用其 Python，否则用宿主自带或系统 Python 3.10+（Windows 也可用 `py -3`，macOS 和 Linux 常用 `python3`）。只有 uv 时运行 `uv run --no-project --python 3.12 python -B scripts/setup.py`。连 uv 也没有时，按[安装与排障](references/installation.md)补齐。
 
-在有权限的隔离工作目录运行。以下短脚本名均指此技能的 scripts/ 文件，命令形式为 `"$PY" -B "$SK/scripts/脚本名" 参数`。把 SK 和 PY 的具体路径随派工传入。令 `SK` 为本文件所在目录，`PY` 为装有 pypdfium2、Pillow 的 Python 3.10+ 可执行文件，`JOB` 为本次专属目录，`PDF` 为绝对原件路径。使用 macOS 或 Linux，需 fcntl。浏览器检查依赖 Node、可被 require 找到的 playwright 及本机 Chrome，非 Mac 设置 `CHROME_BIN`。找不到依赖先查现有运行时，不擅自全局安装。初次使用或换环境先执行下方体检。依赖清单见 requirements.txt 和 package.json，Node 从脚本所在目录解析 playwright，也可用 NODE_PATH 指向已有模块。
+安装入口会复用可用环境，缺包才建或补技能内环境，优先找 Chrome、Edge、Chromium，必要时自动补无界面浏览器。读取返回 JSON，`ok` 为 true 时直接继续，后续的 `PY` 一律用返回的 `python` 绝对路径。失败时按[安装与排障](references/installation.md)处理，不得跳过浏览器验收。
+
+在有权限的独立工作目录制稿。令 `SK` 为技能根目录，`JOB` 为任务目录，`PDF` 为原件绝对路径。短脚本名均在 SK 下的 scripts 目录。派工时传入实际路径，译者沿用主控环境。下文以 POSIX shell 为例，PowerShell 运行带引号的程序路径时用 `& "$PY" -B "$SK/scripts/脚本名" 参数`，进入目录用 `Set-Location -LiteralPath $JOB`。
 
 ```sh
-"$PY" -B "$SK/scripts/doctor.py"
 "$PY" -B "$SK/scripts/reader.py" start "$PDF" "$JOB"
 cd "$JOB"
 "$PY" -B "$SK/scripts/pipeline.py" route

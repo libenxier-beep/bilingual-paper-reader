@@ -14,5 +14,7 @@ def inventory(p):
         rows.append({'pdf':i,'words':words,'flags':problems,'status':'unreviewed','text_hash':hashlib.sha256(text.encode()).hexdigest()})
     return {'file':p.name,'sha256':hashlib.sha256(p.read_bytes()).hexdigest(),'pages':len(rows),'words':sum(x['words'] for x in rows),'manifest':rows}
 if __name__=='__main__':
+    from reader import utf8_stdio
+    utf8_stdio()
     a=argparse.ArgumentParser(description=__doc__);a.add_argument('pdf',nargs='+')
     print(json.dumps([inventory(p) for p in a.parse_args().pdf],indent=2,ensure_ascii=False))

@@ -1,71 +1,94 @@
-"""检查本地精读环境。只查依赖，不启动浏览器或执行集成测试。"""
-import sys
-sys.dont_write_bytecode = True
-
+"""Check this interpreter and launch a disposable browser. Never install anything."""
 import argparse
 import importlib
+from importlib.metadata import version
 import json
 import os
 from pathlib import Path
 import shutil
-import subprocess
+import sys
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--scripts", type=Path, default=Path(__file__).parent,
-                        help="从指定的 scripts 目录解析 playwright")
-    parser.add_argument("--smoke", action="store_true", help="另查集成测试依赖 reportlab")
-    args = parser.parse_args()
-    scripts = args.scripts.resolve()
-    errors = []
-    if sys.version_info < (3, 10):
-        errors.append("请将 PY 指向 Python 3.10 或更高版本")
-    if sys.platform not in ("darwin", "linux"):
-        errors.append("请在 macOS 或 Linux 上运行")
+def browsers(platform, env):
+    """An explicit override is authoritative. Never look in a paper's working directory."""
+    if env.get("CHROME_BIN"):
+        path = Path(env["CHROME_BIN"])
+        if not path.is_absolute() or not path.is_file() or not os.access(path, os.X_OK):
+            raise ValueError("CHROME_BIN must point to an executable browser (absolute path)")
+        yield str(path)
+        return
+    if platform == "win32":
+        for name in ("Google/Chrome/Application/chrome.exe", "Microsoft/Edge/Application/msedge.exe"):
+            for key in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"):
+                if env.get(key):
+                    yield str(Path(env[key]) / name)
+    else:
+        if platform == "darwin":
+            for name in ("Google Chrome", "Microsoft Edge", "Chromium"):
+                for root in (Path("/Applications"), Path.home() / "Applications"):
+                    yield str(root / (name + ".app") / "Contents/MacOS" / name)
+        for name in ("google-chrome", "google-chrome-stable", "microsoft-edge", "microsoft-edge-stable",
+                     "chromium", "chromium-browser"):
+            path = shutil.which(name)
+            if path and os.path.isabs(path):
+                yield path
+    yield None  # Playwright-managed headless Chromium, including an existing cached copy.
 
-    modules = {"fcntl": "fcntl", "pypdfium2": "pypdfium2", "Pillow": "PIL.Image"}
-    if args.smoke:
+
+def launch(playwright):
+    from playwright.sync_api import Error
+    for path in browsers(sys.platform, os.environ):
+        if path and not (os.path.isfile(path) and os.access(path, os.X_OK)):
+            continue
+        try:
+            browser = playwright.chromium.launch(executable_path=path, headless=True,
+                                                 args=["--disable-background-networking"])
+            return browser, path or "playwright-chromium"
+        except Error as exc:
+            if os.environ.get("CHROME_BIN"):
+                raise
+            if path is None:
+                if "Executable doesn't exist" in str(exc):
+                    raise FileNotFoundError("No working Chrome, Edge or cached Chromium") from exc
+                raise
+
+
+def inspect(smoke=False):
+    modules = {"pypdfium2": "pypdfium2", "Pillow": "PIL.Image", "playwright": "playwright.sync_api"}
+    if smoke:
         modules["reportlab"] = "reportlab.pdfgen.canvas"
+    missing, errors = [], []
+    result = dict(python=sys.executable, version=sys.version.split()[0], platform=sys.platform,
+                  missing=missing, errors=errors, browser=None)
+    if sys.version_info < (3, 10) or sys.platform not in ("darwin", "linux", "win32"):
+        errors.append("Use Python 3.10+ on macOS, Linux or Windows")
+    minimum = {"pypdfium2": (4,), "Pillow": (10,), "playwright": (1, 49)}
     for name, module in modules.items():
         try:
             importlib.import_module(module)
+            if name in minimum:
+                found = version(name).split(".")[:len(minimum[name])]
+                if tuple(map(int, found)) < minimum[name]:
+                    raise ValueError("installed version is too old")
         except Exception as exc:
-            errors.append(f"{name} 导入失败，请检查 PY 环境（{str(exc)[:120]}）")
-
-    node = shutil.which("node")
-    node_version = playwright = None
-    if not scripts.is_dir():
-        errors.append("--scripts 需要指向已有脚本目录")
-    if not node:
-        errors.append("PATH 中找不到 Node.js，请检查 node 所在目录")
-    elif scripts.is_dir():
+            missing.append(name)
+            errors.append(f"{name}: {exc}")
+    if not errors:
+        from playwright.sync_api import sync_playwright
         try:
-            # Node eval starts module lookup in cwd, matching the browser script.
-            probe = subprocess.run(
-                [node, "-e", "console.log(process.version);console.log(require.resolve('playwright'))"], cwd=scripts,
-                capture_output=True, text=True, timeout=10,
-            )
-            lines = probe.stdout.splitlines()
-            node_version = lines[0] if lines else None
-            if probe.returncode or len(lines) < 2:
-                errors.append("脚本目录无法解析 playwright，请检查 node_modules 或 NODE_PATH")
-            else:
-                playwright = lines[-1]
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            errors.append(f"Node.js 检查失败（{exc}）")
-
-    chrome = os.environ.get("CHROME_BIN") or "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-    if not os.path.isabs(chrome) or not os.path.isfile(chrome) or not os.access(chrome, os.X_OK):
-        errors.append("请将 CHROME_BIN 指向本机可执行 Chrome 的绝对路径")
-
-    print(json.dumps(dict(ok=not errors, python=sys.executable, version=sys.version.split()[0],
-                          platform=sys.platform, checked_modules=list(modules),
-                          node=node, node_version=node_version,
-                          scripts=str(scripts), playwright=playwright, chrome=chrome,
-                          errors=errors), ensure_ascii=False))
-    return int(bool(errors))
+            with sync_playwright() as pw:
+                browser, result["browser"] = launch(pw)
+                browser.close()
+        except Exception as exc:
+            result["needs_browser"] = isinstance(exc, FileNotFoundError) and not os.getenv("CHROME_BIN")
+            errors.append(str(exc)[:900])
+    result["ok"] = not errors
+    return result
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--smoke", action="store_true", help="Also check the test-only PDF generator")
+    report = inspect(parser.parse_args().smoke)
+    print(json.dumps(report))
+    sys.exit(0 if report["ok"] else 1)

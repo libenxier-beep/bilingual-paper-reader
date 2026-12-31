@@ -2,7 +2,7 @@
 from pathlib import Path
 from collections import Counter
 from itertools import groupby
-from reader import read,dec,fp,check,encode,frozen,result,put,sha
+from reader import utf8_stdio,read,dec,fp,check,encode,frozen,result,put,sha
 import sys,argparse
 
 PASS=Path('review-pass.json')
@@ -159,6 +159,7 @@ def inspect(files,full=False):
                 check_manually=flags,requires_decision=sorted(required(findings,audit)))
 
 if __name__=='__main__':
+    utf8_stdio()
     ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('reports',nargs='*')
     ap.add_argument('--pending',action='store_true');ap.add_argument('--full',action='store_true')
     args=ap.parse_args()

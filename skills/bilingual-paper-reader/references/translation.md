@@ -12,6 +12,8 @@
 JSON
 ```
 
+PowerShell 可把同一份 JSON 放进单引号 here-string，设置 `$OutputEncoding = [System.Text.UTF8Encoding]::new($false)` 后用 `$payload | & "$PY" -B "$SK/scripts/reader.py" submit N` 提交。也可直接通过 Python subprocess 以 UTF-8 写入标准输入。不要把中文经旧版 PowerShell 的默认 ASCII 管道或 UTF-16 重定向传给脚本。
+
 ## 译文和切分
 
 忠实翻译，保留否定、单位、逻辑关系、括注、示例、引文作者与年份后缀、段节号、比较方向、限定和数字，一条都不能暗删。自然流畅，不给原文添加未说的判断、例子、研究事实。术语按表统一，解释与原译区分。遇到仅含网址、作者名等数据的行，可用“作者单位”“联系邮箱”等准确中文引导并照录。若 over 为 true，先复核不可再拆的归属，再附顶层 "oversize_ok":true。不得简略或套用原英文充数。完成本路所有批次后，回报实际批数、未解歧义、跨页风险及需要检查的图中英文。

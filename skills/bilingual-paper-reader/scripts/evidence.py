@@ -1,5 +1,5 @@
 """Project a subset for review without copying every figure or the whole book."""
-from reader import encode,check,frozen,result
+from reader import utf8_stdio,encode,check,frozen,result
 from check_review import current,pending,previous,dependencies
 import argparse,sys
 
@@ -60,5 +60,6 @@ def main():
         print(encode(out))
 
 if __name__=='__main__':
+    utf8_stdio()
     try:main()
     except (OSError,ValueError,KeyError,TypeError) as e:sys.exit('STOP: '+str(e))

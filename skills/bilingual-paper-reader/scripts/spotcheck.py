@@ -85,8 +85,10 @@ def run(data,terms):
     return [{'id':u.get('id',str(i+1)),'flags':f} for i,u in enumerate(rows) if (f:=flags(u,terms))]
 
 if __name__=='__main__':
+    from reader import utf8_stdio
+    utf8_stdio()
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('data');p.add_argument('--terms')
     a=p.parse_args()
-    load=lambda f:json.loads(Path(f).read_text(encoding='utf8'))
+    load=lambda f:json.loads(Path(f).read_text(encoding='utf-8-sig'))
     print(json.dumps(run(load(a.data),load(a.terms) if a.terms else {}),indent=2,ensure_ascii=False))

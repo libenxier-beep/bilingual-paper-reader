@@ -1,5 +1,11 @@
 # Bilingual Paper Reader · 英文论文精读
 
+**把 PDF 和下面这句话一起发给能运行本地命令的 Agent。** 已经装过也可以直接用。
+
+```text
+请从 https://github.com/libenxier-beep/bilingual-paper-reader 安装或复用 skills/bilingual-paper-reader，按 SKILL.md 自动检查环境，缺什么就补什么，然后把附件 PDF 做成可离线阅读的英中双语精读 HTML，保留原文、图表和原页，验收通过后交付。
+```
+
 **[立即在线试读 ↗](https://libenxier-beep.github.io/bilingual-paper-reader/)** · [![Reader CI](https://github.com/libenxier-beep/bilingual-paper-reader/actions/workflows/ci.yml/badge.svg)](https://github.com/libenxier-beep/bilingual-paper-reader/actions/workflows/ci.yml) · [下载离线示例](https://github.com/libenxier-beep/bilingual-paper-reader/raw/refs/heads/main/docs/demo.html) · [安装说明](#安装) · [Skill 源码](skills/bilingual-paper-reader/SKILL.md)
 
 **我想自己读完一篇英文论文，只在读不下去的地方请 AI 搭把手。**
@@ -25,17 +31,13 @@ An Agent Skill for Codex that turns an English paper into a self-contained HTML 
 
 ## 安装
 
-复制这一句给 **Codex**。适用于 macOS 或 Linux，需要本机有 Node.js、npm、Chrome，以及 uv 或 Python 3.10+。
+制作支持 Windows、macOS 和 Linux。只读成品的用户直接用浏览器打开 HTML 即可。
 
-```text
-请用 $skill-installer 从 https://github.com/libenxier-beep/bilingual-paper-reader/tree/main/skills/bilingual-paper-reader 安装 Skill，已有同名版本先不要覆盖。进入新安装的技能目录，Linux 先设置 CHROME_BIN 指向本机 Chrome，运行 bash setup.sh，检查 doctor 返回 ok 为 true，并告诉我如何开始。
-```
+Agent 先检查现有 Python 环境和浏览器。已经就绪就直接制稿。缺少 Python 包时，在技能目录的 `.venv` 中补齐。优先使用本机 Chrome、Edge 或 Chromium，找不到可用浏览器时自动下载 Playwright 的无界面 Chromium。无需单独安装 Node.js、npm 或 Bash。
 
-安装后开启新对话，附上有权处理的英文 PDF，发送下面这句。
+首次补依赖需要联网，制作需要模型和宿主允许执行本地命令。翻译与旁注由 Agent 完成。无安装权限、网络受限或缺少 Linux 系统库时，Agent 会指出具体问题并保留进度。长文、扫描页、复杂公式与脚注仍需对照原件复核。
 
-```text
-请用 $bilingual-paper-reader 把这篇 PDF 做成离线精读 HTML。保留英文原文，难句加中文旁注，交付前核对原页，告诉我哪些地方还需要人工确认。
-```
+安装过的用户直接发送 `请用 $bilingual-paper-reader 把这篇 PDF 做成离线双语精读 HTML。` 即可。已有同名技能时先核对来源与版本，避免覆盖本地修改。只希望先准备环境时，可以把第一句的制稿要求改成“环境检查通过后就停”。
 
 ### Claude Code 和 Cursor 本地试用
 
@@ -47,32 +49,28 @@ An Agent Skill for Codex that turns an English paper into a self-contained HTML 
 | [Claude Code](https://code.claude.com/docs/en/skills) | `~/.claude/skills/` |
 | [Cursor](https://cursor.com/docs/context/skills) | `~/.cursor/skills/` |
 
-进入复制后的技能文件夹，运行下方安装脚本。重新打开会话，附上 PDF，告诉助手「请按 bilingual-paper-reader 的 SKILL.md 制作双语精读 HTML」。若工具未发现技能，可直接提供 SKILL.md 的完整路径。
+## 手动安装与排障
 
-## 安装脚本做了什么
+在技能目录运行以下任意一条命令，选择本机可用的 Python 3.10+ 或 uv。可继续沿用 macOS 和 Linux 旧入口 `bash setup.sh`。
 
-[setup.sh](skills/bilingual-paper-reader/setup.sh) 在 Skill 内建立独立的 .venv，安装 PDF 和图像处理依赖，用 npm ci 安装锁定版本的 Playwright，最后运行环境检查。首次配置需要联网，无需全局安装 Python 包。优先使用 uv 创建 Python 3.12 环境并直接安装依赖。没有 uv 时使用 venv 和 pip。Linux 每次启动制作环境都需要能找到 CHROME_BIN。
-
-手动安装可下载仓库，将 [skills/bilingual-paper-reader](skills/bilingual-paper-reader) 整个目录复制到上表对应目录，再运行以下命令。自定义 CODEX_HOME 时替换对应目录。
-
-```bash
-# 以下以 Codex 为例，其他工具按上表替换目录
-cd "${CODEX_HOME:-$HOME/.codex}/skills/bilingual-paper-reader"
-# Linux 示例，按本机安装位置调整
-# export CHROME_BIN="$(command -v google-chrome)"
-bash setup.sh
+```sh
+python scripts/setup.py
+python3 scripts/setup.py
+py -3 scripts/setup.py
+uv run --no-project --python 3.12 python scripts/setup.py
 ```
 
-**阅读可以离线，制作需要模型。** 脚本负责提取、校验、排版与浏览器检查，翻译和旁注由 Codex 完成。长论文需要更多时间和模型额度。扫描页、复杂公式、跨栏脚注尤其需要人工核对。请按所用模型的隐私设置处理未公开稿件，分享成品前确认原文和影印页的分发权限。
+[安装入口](skills/bilingual-paper-reader/scripts/setup.py) 返回 JSON。`ok` 为 true 表示已实际启动浏览器，后续用 `python` 字段里的解释器绝对路径运行脚本。已就绪时不会运行包管理器。环境检查不等于论文验收，交付时还会离线检查候选页和实际副本。若需手动指定浏览器，用 `CHROME_BIN` 传可执行文件的绝对路径。指定值无效会停止并报告。
+
+没有合适的 Python 时，Agent 可通过 [uv](https://docs.astral.sh/uv/getting-started/installation/) 在用户目录准备 Python。Linux 缺少系统共享库、企业策略限制浏览器或宿主禁止安装时，需要先处理对应的环境问题。未公开稿件请按模型隐私设置处理，分享成品前确认分发权限。
 
 ## 验证与开发
 
-在技能目录完成安装后运行以下命令。测试使用合成 PDF 和预设译文，不消耗模型额度。它能检查交互、断点恢复、漏句提示和过期交付拦截，无法衡量真实论文的翻译质量。
+在技能目录运行 `python scripts/setup.py --test`，再用它返回的解释器执行以下命令。集成测试使用 reportlab 合成 PDF 和预设译文，无须模型额度。
 
-```bash
-bash setup.sh --test
-.venv/bin/python -B evals/bad_cases.py -v
-.venv/bin/python -B evals/smoke.py
+```sh
+python -B evals/bad_cases.py -v
+python -B evals/smoke.py
 ```
 
 [反例集](skills/bilingual-paper-reader/evals/BAD_CASES.md) · [原文还原](skills/bilingual-paper-reader/references/source.md) · [翻译规范](skills/bilingual-paper-reader/references/translation.md) · [交付检查](skills/bilingual-paper-reader/references/checks.md)

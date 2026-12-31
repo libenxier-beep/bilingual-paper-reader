@@ -3,7 +3,7 @@ All paths relative to current job. No external calls, model-generated English or
 """
 import collections, re, sys
 from pathlib import Path
-from reader import check, chinese, fp, frozen, result, read, put, save, split, encode, sha, mark_ranges
+from reader import utf8_stdio, check, chinese, fp, frozen, result, read, put, save, split, encode, sha, mark_ranges
 from spotcheck import flags
 from source_check import inspect as inspect_source
 
@@ -137,5 +137,6 @@ def main():
     put('book.json',data);put('audit.json',audit)
     print(encode(audit))
 if __name__=='__main__':
+    utf8_stdio()
     try:main()
     except (OSError,ValueError,KeyError,TypeError,IndexError) as exc:sys.exit('STOP: '+str(exc))
