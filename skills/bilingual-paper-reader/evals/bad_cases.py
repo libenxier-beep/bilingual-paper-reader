@@ -80,6 +80,37 @@ class Cases(unittest.TestCase):
         mark=example(translation,'nth')
         self.assertEqual(reader.select_mark('memory and memory',mark)[2],11)
 
+    def test_scope_and_certainty_pairs(self):
+        # Identical source, one faithful rendition and one cue lost in translation.
+        cases=[
+            ('scope','The effect holds only if samples are independent.',
+             '只有样本独立时，效应才成立。','当样本独立时，效应成立。'),
+            ('scope','Only verified users can log in.',
+             '通过验证的用户才能登录。','当前用户均能登录。'),
+            ('scope','Only researchers attended.',
+             '只有研究人员出席。','刚才有研究人员出席。'),
+            ('scope','Only trained staff qualify.',
+             '仅受训员工符合要求。','这些人才符合要求。'),
+            ('scope','The rule applies only to new tasks.',
+             '新任务才适用这条规则。','这条规则适用于当时的任务。'),
+            ('scope','It succeeds only if the input is valid.',
+             '输入有效才会成功。','只要输入有效就会成功。'),
+            ('certainty','Treatment may improve reliability.',
+             '治疗可能提高可靠性。','治疗会提高可靠性。'),
+            ('certainty','The effect might be substantial.',
+             '效果或许很可观。','效果一定很可观。'),
+            ('certainty','The method could lower costs.',
+             '这种方法可降低成本。','这种可行的方法会降低成本。'),
+            ('certainty','Agents may use tools.',
+             '智能体可以使用工具。','智能体使用的是可靠工具。'),
+            ('certainty','A or B may fail.',
+             '甲或乙也许会失败。','甲或乙一定会失败。'),
+        ]
+        for flag,en,good,bad in cases:
+            for zh,expected in [(good,False),(bad,True)]:
+                with self.subTest(flag=flag,zh=zh):
+                    self.assertEqual(flag in spotcheck.flags(dict(en=en,zh=zh),{}),expected)
+
     def test_invalid_intro_basis(self):
         with self.assertRaisesRegex(ValueError,'intro_sources'):
             assemble.intro_evidence({},dict(blocks=[]))

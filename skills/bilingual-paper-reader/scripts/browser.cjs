@@ -23,11 +23,15 @@ for(const loc of process.argv.slice(2)){
  await p.goto(pathToFileURL(path.resolve(loc)).href,{waitUntil:'load'});await p.evaluate(()=>document.fonts.ready);
  r.content=await p.evaluate(()=>{
  const d=JSON.parse(document.querySelector('#paper-data').textContent),q=s=>[...document.querySelectorAll(s)],us=d.blocks.flatMap(b=>b.units||[]),ids=q('[id]').map(x=>x.id);
- const imgs=q('figure img');
+ // The input determines whether a scan is required. A broken viewer can also have zero images.
+ const imgs=q('figure img'),expectScans=d.pages?.length??0;
+ const pageControls=q('#page,.imprint button[data-pg],.folio,.table-original[data-pg]');
+ const visible=el=>el.getClientRects().length>0&&getComputedStyle(el).visibility!=='hidden';
+ const scanControls=expectScans>0 ? q('#page').some(visible) : !pageControls.some(visible);
  const linked=q('[data-jump],[data-ref],a.toc-link').filter(x=>!document.getElementById(x.dataset.jump||x.dataset.ref||x.hash.slice(1))).map(x=>x.dataset.jump||x.dataset.ref||x.hash);
  const serial=q('.unit').every((x,i)=>x.querySelector('.en').textContent===us[i].en&&x.querySelector('.zh').textContent===us[i].zh);
  return {paragraphs:q('article').length,units:q('.unit').length,serial,expect:us.length,marks:q('.en mark').length,expectMarks:us.reduce((a,v)=>a+(v.marks||[]).length,0),
- notes:q('aside').length,linked,duplicates:ids.length-new Set(ids).size,scans:q('.viewer img').length,imgs:imgs.map(x=>x.naturalWidth),tableRows:q('table').map(t=>t.rows.length),refs:q('.end li').length,headings:q('.toc-link').length};
+ notes:q('aside').length,linked,duplicates:ids.length-new Set(ids).size,scans:q('.viewer img').length,expectScans,scanControls,imgs:imgs.map(x=>x.naturalWidth),tableRows:q('table').map(t=>t.rows.length),refs:q('.end li').length,headings:q('.toc-link').length};
  });
  const c=r.content;check(c.units===c.expect&&c.serial,'text order');check(!c.duplicates&&!c.linked.length,'broken anchors');check(c.marks===c.expectMarks,'mark count');check(c.imgs.every(n=>n>0),'empty image');
  for(const w of [1360,1024,881,840,640,520,390,375,320])await size('read',w);
@@ -43,9 +47,17 @@ for(const loc of process.argv.slice(2)){
  await p.click('#layout');await p.click('#reset');await p.keyboard.press('Escape');await fit(1360);
  await p.click('#toc');const sel=p.locator('.toc-link').nth(c.headings>1?1:0);const dest=await sel.getAttribute('href');await sel.click();r.chapter=dest;
  check(!await p.isVisible('#contents')&&(await p.locator(dest).boundingBox()).y>=50,'toc');
- await p.click('#page');r.sheet=await p.locator('#sheet').textContent();await p.click('#zoom');check(await p.isVisible('.viewer.zoom img:visible'),'scan zoom');await p.keyboard.press('Escape');
+ check(c.scans===c.expectScans,'scan image count');
+ check(c.scanControls,'scan controls');
+ const canScan=c.expectScans>0&&c.scans===c.expectScans&&c.scanControls;
+ if(canScan){
+  await p.click('#page');r.sheet=await p.locator('#sheet').textContent();
+  await p.click('#zoom');check(await p.isVisible('.viewer.zoom img:visible'),'scan zoom');
+  await p.keyboard.press('Escape');
+ }
  if(c.imgs.length){
   await p.locator('.magnify').first().click();check(await p.isVisible('#bigfig'),'zoom');
+  if(!await p.isVisible('#figsize'))throw new Error('Missing original-size control (#figsize). Check the reader template version.');
   await p.click('#figsize');
   check(await p.locator('#bigfig img').evaluate(async img=>{await img.decode();return img.offsetWidth===img.naturalWidth&&img.closest('.image-pan').scrollWidth>=img.naturalWidth}),'original size');
   await p.click('#figsize');check(await p.locator('#bigfig img.fit').count()===1,'fit image');
@@ -76,7 +88,11 @@ r.coverage=await p.evaluate(async()=>{
  });
  const visual=blocks.length===art.length&&blocks.every((e,i)=>e.querySelector('figcaption').textContent===art[i].en&&!!e.querySelector('img')===!!art[i].src&&
  (e.querySelector('.caption')?.textContent||'')===art[i].zh&&exact([...e.querySelectorAll('.legend-zh p')],art[i].legend||[]));
- const turns=q('.unit').every((e,i)=>+e.dataset.pgnum===units[i].pg&&(e.dataset.break||'')===(units[i].breakAt||''));
+ const pages=d.pages??[];
+ const turns=q('.unit').every((e,i)=>{
+   const u=units[i],pageOK=(!pages.length&&u.pg==null)||+e.dataset.pgnum===u.pg;
+   return pageOK&&(e.dataset.break||'')===(u.breakAt||'');
+ });
  const scans=q('.viewer img');let decoded=0;
  for (const el of scans){el.loading='eager';await el.decode();if(el.naturalWidth&&el.naturalHeight)decoded++}
  let copy=true;
@@ -86,12 +102,17 @@ r.coverage=await p.evaluate(async()=>{
   const e=new ClipboardEvent('copy',{clipboardData:new DataTransfer(),bubbles:true,cancelable:true});document.dispatchEvent(e);
   copy=e.clipboardData.getData('text/plain').trim().replace(/\s+/g,' ')===[parts[0].textContent,...q('#paper h2 [lang=en],#paper h3 [lang=en],#paper h4 [lang=en]').filter(t=>(parts[0].compareDocumentPosition(t)&4)&&(parts[1].compareDocumentPosition(t)&2)).map(t=>t.textContent),parts[1].textContent].join(' ').trim().replace(/\s+/g,' ');s.removeAllRanges()
  }
- const intro=exact(q('#intro dd'),d.intro)&&q('.cover h1')[0].textContent===d.title&&q('.cover p')[0].textContent===d.zh;
- return {intro,tables,positions,scans:decoded===d.pages.length&&decoded>0,decoded,visual,turns,copy,refs:exact(q('.end li'),refs.map(r=>r.text)),byline:!d.authors||document.querySelector('.author span').textContent===d.authors,
+ const titles=q('.cover h1')[0].textContent===d.title&&q('.cover p')[0].textContent===d.zh;
+ const introEl=document.querySelector('#intro');
+ const intro=!pages.length&&d.intro==null ? introEl?.hidden===true :
+   Array.isArray(d.intro)&&d.intro.length===3&&!introEl?.hidden&&exact(q('#intro dd'),d.intro);
+ return {titles,intro,tables,positions,scans:Array.isArray(pages)&&decoded===pages.length,decoded,visual,turns,copy,
+ refs:exact(q('.end li'),refs.map(r=>typeof r==='string'?r:r.text)),
+ byline:!d.authors||document.querySelector('.author span').textContent===d.authors,
  legends:q('.legend-zh').length,footAnchors:q('a[data-ref^="fig-note-"]').length};
  });
  for(const [label,ok] of Object.entries(r.coverage))if(ok===false)check(false,label);
- if(c.refs){
+ if(c.refs&&canScan){
  r.referencePages=await p.evaluate(()=>{
   const labels=JSON.parse(document.querySelector('#paper-data').textContent).blocks.flatMap(b=>b.refs||[]);
   const lis=[...document.querySelectorAll('#references li')];
@@ -119,7 +140,7 @@ r.coverage=await p.evaluate(async()=>{
  if(r.coverage.footAnchors){
  await p.locator('a[data-ref^="fig-note-"]').first().click();check(await p.isVisible('#ret'),'footnote return');await p.click('#ret')
  }
- if(c.scans>1){await p.click('#page');const orig=await p.locator('#sheet').innerText();
+ if(canScan&&c.scans>1){await p.click('#page');const orig=await p.locator('#sheet').innerText();
  const forward=await p.isEnabled('#next');await p.click(forward?'#next':'#prev');check(await p.locator('#sheet').innerText()!==orig,'page turn');
  await p.click(forward?'#prev':'#next');check(await p.locator('#sheet').innerText()===orig,'original page');await p.keyboard.press('Escape')}
  const jump=p.locator('.unit').nth(Math.floor(c.units*.5));await jump.evaluate(e=>e.scrollIntoView({block:'start'}));await sleep(390);

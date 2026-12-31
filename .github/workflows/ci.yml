@@ -38,3 +38,9 @@ jobs:
         run: .venv/bin/python -B evals/bad_cases.py -v
       - name: Synthetic PDF to offline HTML in Chrome
         run: .venv/bin/python -B evals/smoke.py
+      - name: Check the published demo without page scans
+        if: matrix.installer == 'uv'
+        run: |
+          skill="$PWD"
+          cd "$RUNNER_TEMP"
+          node "$skill/scripts/browser.cjs" "$GITHUB_WORKSPACE/docs/demo.html"

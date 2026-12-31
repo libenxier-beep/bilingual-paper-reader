@@ -13,8 +13,11 @@ def nums(s):
 
 CUES=[
     ('negation',r'\b(?:not|never|no|neither|without|cannot|unless|except)\b|n[’\']t\b',r'[不未非无没否难]|除|缺乏|无法'),
-    ('scope',r'\b(?:only|unless|assuming|provided that|under the assumption|restricted to)\b',r'仅|只|除非|假[定设]|前提|条件|限于|才|唯|当'),
-    ('certainty',r'\b(?:might|may|could|suggests?|suggesting|possibly|likely)\b',r'可|或|推测|提示|似乎|倾向|认为|大概|有望|有助|表明'),
+    # Check phrases: 当前/刚才/人才 and 可靠/可观 can occur without a qualifier.
+    ('scope',r'\b(?:only|unless|assuming|provided that|under the assumption|restricted to)\b',
+     r'仅|只(?!要)|除非|假[定设]|前提|条件|限于|唯|方可|(?<![刚人天口])才(?:能|可|会|有|是|得以|成立|适用|允许|开始|算)'),
+    ('certainty',r'\b(?:might|may|could|suggests?|suggesting|possibly|likely)\b',
+     r'可能|可以|可望|可(?:用于|作为|使|降低|减少|提高|改善)|或[许将可能]|也许|推测|提示|似乎|倾向|认为|大概|有望|有助|表明'),
 ]
 def flags(row,terms):
     en,zh=row['en'],row['zh']
