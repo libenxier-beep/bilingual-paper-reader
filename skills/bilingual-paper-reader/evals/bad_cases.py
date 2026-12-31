@@ -1,0 +1,116 @@
+"""Cheap regressions. Run directly with Python, no PDF packages, browser or model."""
+import hashlib,os,sys,tempfile,unittest
+from pathlib import Path
+from unittest.mock import patch
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'scripts'))
+import assemble,check_review,evidence,pipeline,reader,source_check,spotcheck
+
+class Cases(unittest.TestCase):
+    def setUp(self):
+        tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.addCleanup(os.chdir,os.getcwd())
+        os.chdir(tmp.name)
+
+    def source(self,*texts):
+        Path('primary.txt').write_text(''.join(f'[PAGE {i:02d}]\n{s}\n' for i,s in enumerate(texts,1)),encoding='utf8')
+        return dict(pages=len(texts),manifest=[dict(text_hash=hashlib.sha256(s.encode()).hexdigest()) for s in texts])
+
+    def test_literal_page_marker(self):
+        raw=['First\n[PAGE 02]\nStill first','Second']
+        self.assertEqual(source_check.pages(self.source(*raw)),raw)
+
+    def test_missing_or_duplicate_despite_valid_translation_ids(self):
+        claim='The finding holds only when samples are independent.'
+        a='First section has an example.';b='We finish with a short discussion.'
+        inv=self.source('Title\n'+a+'\n'+claim+'\n'+b)
+        def compare(s):
+            return source_check.inspect(inv,dict(title='Title',blocks=[dict(pg=1,en=x) for x in s]),dict(refs=[]))
+        self.assertFalse(compare([a,claim,b]))
+        self.assertIn('missing',compare([a,b])['1'])
+        self.assertIn('extra',compare([a,claim,claim,b])['1'])
+
+    def test_crosspage_and_references(self):
+        inv=self.source('Title\nThe result depends on the','initial conditions and the sampling method.\nA. Author. Test.')
+        lay=dict(title='Title',blocks=[dict(pg=1,en='The result depends on the initial conditions and the sampling method.',breakAt='initial conditions')])
+        self.assertFalse(source_check.inspect(inv,lay,dict(refs=[dict(pg=2,text='A. Author. Test.')])))
+
+    def test_single_missing_qualifier(self):
+        s='The precondition was not satisfied for any of the wet samples in our experiments.'
+        self.assertIn('not',source_check.missing(source_check.words(s),source_check.words(s.replace(' not',''))))
+
+    def test_scan_needs_manual_review(self):
+        x=source_check.inspect(self.source(''),dict(title='Title',blocks=[]),dict(refs=[]))
+        self.assertIn('manual',x['1'])
+
+    def test_invalid_intro_basis(self):
+        for group in ([],['b009'],[dict(id='b001',quote='invented')],[dict(id='b001',quote='we')]):
+            with self.subTest(group=group),self.assertRaises(ValueError):
+                assemble.intro_evidence(dict(intro_sources=[['b001'],['b001'],group]),dict(blocks=[dict(en='we think we can')]))
+
+    def test_first_lane_owns_front_references_and_page_flags(self):
+        plan=dict(lanes=2,jobs=[dict(lane=1,rows=[dict(id='b001')]),dict(lane=2,rows=[dict(id='b002')])])
+        index=dict(b001={},b002={},front=dict(audit=dict(intro_sources=[['b002']]*3)),source={'1':{}},refs='digest')
+        one,ctx,_=evidence.select(plan,index,'lane',lane=1)
+        two,_,_=evidence.select(plan,index,'lane',lane=2)
+        self.assertEqual(ctx,['b002'])
+        self.assertEqual(one,['b001','front','source','refs'])
+        self.assertEqual(two,['b002'])
+
+    def test_delta_includes_dependencies_but_not_other_sections(self):
+        old={f'b{i:03d}':i for i in range(1,9)}
+        old['front']=dict(audit=dict(intro_sources=[['b002'],['b001'],['b008']]))
+        plan={'jobs':[dict(brief=dict(at='b006',needs=[dict(id='b002')]))]}
+        prev={'items':{k:reader.fp(v) for k,v in old.items()}}
+        new=dict(old,b002='revised')
+        self.assertEqual(check_review.pending(plan,new,prev),['b001','b002','b003','b006','front'])
+        self.assertEqual(check_review.pending(plan,dict(old,front=old['front']|{'meta':'new'}),prev),['front'])
+
+    def test_unlabelled_figures_on_both_sides_of_cut(self):
+        keys=['b998','b999','b1000','b1001','b1002']
+        index={k:dict(kind=kind,units=[] if kind=='figure' else [{}]) for k,kind in zip(keys,['p','figure','heading','figure','p'])}
+        index['front']=dict(audit=dict(intro_sources=[['b998']]*3))
+        jobs=[dict(lane=1,rows=[dict(id=keys[0])]),dict(lane=2,rows=[dict(id=keys[2]),dict(id=keys[-1])])]
+        self.assertEqual(evidence.select({'jobs':jobs},index,'seams')[0],keys)
+
+    def test_footnote_intervals(self):
+        for units,term in [([dict(en='two'),dict(en='words')],'two words'),
+                           ([dict(en='abc def',marks=[['term','bc']])],'abc'),
+                           ([dict(en='abc def',marks=[['term','abc']])],'bc d'),
+                           ([dict(en='Table 1',links=[['Table 1','tab1']])],'1')]:
+            with self.subTest(term=term),self.assertRaises(ValueError):
+                assemble.footnote(units,term,'b009','b001')
+        u=dict(en='alpha†',marks=[['term','alpha']])
+        assemble.footnote([u],'†','b009','b001')
+        self.assertEqual(u['links'],[['†','note-b009']])
+
+    def test_bad_fields_fail_cleanly(self):
+        for invalid in [dict(h=0),dict(h=4),dict(kind='typo'),dict(kind='table')]:
+            with self.assertRaises(ValueError):reader.validate_block(invalid,'b001')
+        with self.assertRaises(ValueError):
+            reader.split(dict(id='b001',en='Example',kind='p'),dict(zh='示例',note=[1,42,'说明']))
+
+    def test_semantic_triage(self):
+        cases=[('30%','3%','number'),('−4','4','number'),('5 ms','5 秒','unit'),
+               ('x ≤ 3','x > 3','inequality'),('not established','已证实','negation'),
+               ('only if valid','成立','scope'),('may work','一定有效','certainty'),
+               ('associated with','导致','causality'),('higher than','低于','direction')]
+        for en,zh,flag in cases:
+            with self.subTest(en=en):self.assertIn(flag,spotcheck.flags(dict(en=en,zh=zh),{}))
+        self.assertFalse(spotcheck.flags(dict(en='30 percent, 5 ms, 1,000',zh='百分之30，5 毫秒，1000'),{}))
+        self.assertIn('term memory',spotcheck.flags(dict(en='memory',zh='回忆'),{'memory':'记忆'}))
+        self.assertFalse(spotcheck.flags(dict(en='memory',zh='工作记忆'),{'memory':'记忆（见定义）'}))
+
+    def test_delivery_rollback_and_retry(self):
+        f=Path('out.html')
+        Path('candidate.html').write_bytes(b'sample')
+        with patch.object(pipeline,'verify',return_value={'html':reader.sha('candidate.html')}):
+            with patch.object(pipeline,'browser',side_effect=ValueError('failed')):
+                with self.assertRaises(ValueError):pipeline.deliver(f)
+                self.assertFalse(f.exists())
+            with patch.object(pipeline,'browser'):pipeline.deliver(f)
+            self.assertEqual(f.read_bytes(),b'sample')
+            with self.assertRaises(ValueError):pipeline.deliver(f)
+            self.assertEqual(f.read_bytes(),b'sample')
+
+if __name__=='__main__':unittest.main()

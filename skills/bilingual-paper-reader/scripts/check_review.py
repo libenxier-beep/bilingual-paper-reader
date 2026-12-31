@@ -1,0 +1,112 @@
+"""Check local review receipts. Keep the previous pass for narrowly scoped rechecks."""
+from pathlib import Path
+from collections import Counter
+from reader import read,dec,fp,check,encode,frozen,result,put,sha
+import sys,argparse
+
+PASS=Path('review-pass.json')
+
+def current(m):
+    rows=[dec(line) for line in Path('review.jsonl').read_text(encoding='utf-8').splitlines()]
+    a=read('audit.json');book=read('book.json')
+    check(a['review_digest']==fp(rows) and m['run']==a['run'] and a['book']==fp(book),'review version mismatch')
+    index={r['id']:r for r in rows}
+    index['front']={k:v for k,v in book.items() if k!='blocks'}
+    if a['source_flags']:index['source']=a['source_flags']
+    if book.get('blocks') and a['references']:index['refs']=a['reference_digest']
+    return a,index
+
+def dependencies(m,index):
+    deps={}
+    for group in index['front']['audit']['intro_sources']:
+        for x in group:
+            deps.setdefault(x if isinstance(x,str) else x['id'],set()).add('front')
+    for job in m['jobs']:
+        card=job.get('brief',{})
+        for need in card.get('needs',[]):
+            deps.setdefault(need['id'],set()).add(card['at'])
+    return deps
+
+def pending(m,index,prev):
+    dirty={k for k,v in index.items() if fp(v)!=prev.get('items',{}).get(k)}
+    ids=[k for k in index if k.startswith('b')]
+    # Read the immediate neighbours and declared consumers, not the entire next chapter.
+    todo=set(dirty)
+    for i,k in enumerate(ids):
+        if k in dirty:todo.update(ids[max(0,i-1):i+2])
+    for k,refs in dependencies(m,index).items():
+        if k in dirty:todo.update(refs)
+    return [k for k in index if k in todo]
+
+def report_hashes(files):
+    out={}
+    for f in files:
+        p=Path(f).resolve()
+        check(p.is_relative_to(Path.cwd()) and p.is_file() and p!=PASS.resolve(),'use a separate report inside the job')
+        out[str(p.relative_to(Path.cwd()))]=sha(p)
+    return out
+
+def previous(m):
+    if not PASS.exists():return {}
+    prev=read(PASS)
+    check(prev['run']==m['run'] and prev['reports'] and report_hashes(prev['reports'])==prev['reports'],
+          'review reports missing or changed; preserve originals and use new names, or recheck with --full')
+    return prev
+
+def verify_pass(m):
+    prev=previous(m)
+    a,index=current(m)
+    check(prev and prev['book']==a['book'] and not pending(m,index,prev),
+          'missing or stale review; run check_review.py --pending')
+
+def strings(v):
+    if isinstance(v,str):yield v
+    elif isinstance(v,(list,dict)):
+        for w in (v.values() if isinstance(v,dict) else v):yield from strings(w)
+
+def inspect(files,full=False):
+    m=frozen();result(m)
+    audit,index=current(m)
+    prev={} if full else previous(m)
+    need=pending(m,index,prev)
+    if not files:return dict(book=audit['book'],pending=need)
+    counts=Counter();issues=[];flags=[]
+    for path in files:
+        d=read(path)
+        check(d.get('book')==audit['book'],'missing or different review draft')
+        check(isinstance(d.get('checked'),list) and isinstance(d.get('issues'),list),'missing review list')
+        check(all(isinstance(d.get(k),str) and d[k].strip() for k in ('evidence','limits')),'describe evidence and scope')
+        ids=d['checked'];check(ids and len(set(ids))==len(ids),'empty or duplicate checks in '+str(path))
+        for k in ids:
+            check(k in index,'unknown block '+k)
+            counts[k]+=1
+        for i,r in enumerate(d['issues']):
+            k=r['id'];part=r['part'];old=r['old']
+            check(k in ids,'out-of-scope correction '+k)
+            check(all(isinstance(r.get(z),str) and r[z].strip() for z in ('old','new','why')),'incomplete correction')
+            row=index[k]
+            if part=='front' and k=='front':values={q:v for q,v in row.items() if q!='audit'}
+            elif not k.startswith('b'):raise ValueError('check source and bibliography against PDF')
+            elif part=='legend':values=row['legend']
+            elif part=='note':values=[u.get('note',{}) for u in row['units']]
+            elif part in ('en','zh'):values=[u[part] for u in row['units']]
+            else:raise ValueError('bad field '+part)
+            hits=sum(s.count(old) for s in strings(values))
+            if hits!=1:flags.append([Path(path).name,i,k,part,hits])
+            issues.append(k)
+    missing=[k for k in need if not counts[k]]
+    overlap=[k for k in index if counts[k]>1]
+    if not missing and not flags:
+        put(PASS,dict(book=audit['book'],run=m['run'],items={k:fp(v) for k,v in index.items()},
+                      reports={**prev.get('reports',{}),**report_hashes(files)}))
+    return dict(book=audit['book'],blocks=len(index),reviewed=len(counts),missing=missing,overlap=overlap,issues=len(issues),check_manually=flags)
+
+if __name__=='__main__':
+    ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('reports',nargs='*')
+    ap.add_argument('--pending',action='store_true');ap.add_argument('--full',action='store_true')
+    args=ap.parse_args()
+    if args.pending==bool(args.reports):ap.error('use --pending or pass report files')
+    try:
+        data=inspect(args.reports,args.full);print(encode(data))
+        if data.get('missing') or data.get('check_manually'):sys.exit(2)
+    except (ValueError,KeyError,TypeError,OSError,IndexError) as e:sys.exit('STOP: '+str(e))

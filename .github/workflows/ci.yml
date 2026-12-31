@@ -1,0 +1,31 @@
+name: Reader CI
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  reader:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: skills/bilingual-paper-reader
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Locate Chrome
+        run: |
+          chrome=$(command -v google-chrome)
+          echo "CHROME_BIN=$chrome" >> "$GITHUB_ENV"
+      - name: Install and check environment
+        run: bash setup.sh
+      - name: Regression cases
+        run: .venv/bin/python -B evals/bad_cases.py -v
+      - name: Synthetic PDF to offline HTML in Chrome
+        run: |
+          .venv/bin/python -m pip install reportlab
+          .venv/bin/python -B evals/smoke.py

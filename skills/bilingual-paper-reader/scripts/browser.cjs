@@ -1,0 +1,118 @@
+/* Run with node, Playwright and local Chrome. Data files are only read. */
+const fs=require('fs'),path=require('path'),{chromium}=require('playwright'),{pathToFileURL}=require('url');
+(async()=>{
+const b=await chromium.launch({executablePath:process.env.CHROME_BIN||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--disable-background-networking']});
+try{
+for(const loc of process.argv.slice(2)){
+ const p=await b.newPage({offline:true,viewport:{width:1360,height:900}});p.setDefaultTimeout(4200);
+ const r={sha256:require('crypto').createHash('sha256').update(fs.readFileSync(loc)).digest('hex'),errors:[],warnings:[],network:[],fail:[],stack:[]};
+ p.on('pageerror',e=>r.errors.push(e.message.slice(0,100)));
+ p.on('console',e=>{if(['warning','error'].includes(e.type()))r.warnings.push(e.text().slice(0,100))});
+ p.on('request',req=>{if(/^https?:/.test(req.url()))r.network.push(req.url().slice(0,70))});
+ const check=(v,s)=>{if(!v)r.fail.push(s)};
+ const fit=async w=>{await p.setViewportSize({width:w,height:900});await p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))))};
+ const sleep=n=>p.waitForTimeout(n);
+ const size=async (label,w)=>{await fit(w);const report=await p.evaluate(()=>{
+ const overflow=document.documentElement.scrollWidth-innerWidth;
+ const boxes=[...document.querySelectorAll('h1,.cover p,.author,.imprint i,.modes,h2,.sub,aside,.en,.zh,figure,.toc-link,#bar .options')].filter(x=>x.offsetWidth>0&&x.getBoundingClientRect().right>innerWidth+1).map(x=>x.id||x.className||x.tagName);
+ const mode=document.querySelector('.modes').getBoundingClientRect(),options=document.querySelector('.options').getBoundingClientRect();
+ return {w:innerWidth,overflow,boxes:boxes.slice(0,4),toolsOverlap:Math.round(Math.max(0,mode.right-options.left)),tableScroll:[...document.querySelectorAll('.scrolltable')].map(x=>x.scrollWidth-x.clientWidth)};
+ });r.stack.push({label,...report});check(!report.overflow&&!report.toolsOverlap&&!report.boxes.length,label+' '+w+' overflow '+report.overflow+' overlap '+report.toolsOverlap)};
+ const key=path.basename(loc,'.html');
+ try{
+ await p.goto(pathToFileURL(path.resolve(loc)).href,{waitUntil:'load'});await p.evaluate(()=>document.fonts.ready);
+ r.content=await p.evaluate(()=>{
+ const d=JSON.parse(document.querySelector('#paper-data').textContent),q=s=>[...document.querySelectorAll(s)],us=d.blocks.flatMap(b=>b.units||[]),ids=q('[id]').map(x=>x.id);
+ const imgs=q('figure img');
+ const linked=q('[data-jump],[data-ref],a.toc-link').filter(x=>!document.getElementById(x.dataset.jump||x.dataset.ref||x.hash.slice(1))).map(x=>x.dataset.jump||x.dataset.ref||x.hash);
+ const serial=q('.unit').every((x,i)=>x.querySelector('.en').textContent===us[i].en&&x.querySelector('.zh').textContent===us[i].zh);
+ return {paragraphs:q('article').length,units:q('.unit').length,serial,expect:us.length,marks:q('.en mark').length,expectMarks:us.reduce((a,v)=>a+(v.marks||[]).length,0),
+ notes:q('aside').length,linked,duplicates:ids.length-new Set(ids).size,scans:q('.viewer img').length,imgs:imgs.map(x=>x.naturalWidth),tableRows:q('table').map(t=>t.rows.length),refs:q('.end li').length,headings:q('.toc-link').length};
+ });
+ const c=r.content;check(c.units===c.expect&&c.serial,'text order');check(!c.duplicates&&!c.linked.length,'broken anchors');check(c.marks===c.expectMarks,'mark count');check(c.imgs.every(n=>n>0),'empty image');
+ for(const w of [1360,1024,881,840,640,520,390,375,320])await size('read',w);
+ await fit(1360);await p.locator('.trans').first().click();check(await p.locator('.unit .zh:visible').count()===1,'open');
+ for(const [m,n] of [['both',c.units],['focus',0],['read',1]]){
+  await p.click('button[data-mode="'+m+'"]');check(await p.locator('.unit .zh:visible').count()===n,m);
+  if(m==='both'){await size('both',390);await fit(1360)}
+  if(m==='focus')check(!await p.locator('aside:visible').count(),'focus hides notes')
+ }
+ await p.click('#hilite');check(await p.evaluate(()=>document.documentElement.classList.contains('plain')),'highlights');await p.click('#hilite');
+ await p.click('#layout');await p.click('[data-lh="2.05"]');while(await p.isEnabled('#more'))await p.click('#more');check(await p.innerText('#font')==='39px','large');await p.keyboard.press('Escape');
+ for(const w of [1360,840,390,320])await size('large',w);
+ await p.click('#layout');await p.click('#reset');await p.keyboard.press('Escape');await fit(1360);
+ await p.click('#toc');const sel=p.locator('.toc-link').nth(c.headings>1?1:0);const dest=await sel.getAttribute('href');await sel.click();r.chapter=dest;
+ check(!await p.isVisible('#contents')&&(await p.locator(dest).boundingBox()).y>=50,'toc');
+ await p.click('#page');r.sheet=await p.locator('#sheet').textContent();await p.click('#zoom');check(await p.isVisible('.viewer.zoom img:visible'),'scan zoom');await p.keyboard.press('Escape');
+ if(c.imgs.length){await p.locator('.magnify').first().click();check(await p.isVisible('#bigfig'),'zoom');await p.keyboard.press('Escape')}
+ if(c.notes)await p.locator('.anchor').first().click();
+ if(await p.locator('a[data-ref]').count()){
+  await p.locator('a[data-ref]').first().click();check(await p.isVisible('#ret'),'crosslink');await p.click('#ret')
+ }
+r.coverage=await p.evaluate(async()=>{
+ const q=s=>[...document.querySelectorAll(s)],d=JSON.parse(document.querySelector('#paper-data').textContent),refs=d.blocks.flatMap(b=>b.refs||[]);
+ const art=d.blocks.filter(b=>b.src),units=d.blocks.flatMap(b=>b.units||[]);
+ const exact=(arr,exp)=>arr.length===exp.length&&arr.every((el,i)=>el.textContent===exp[i]);
+ const eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+ const blocks=q('figure');
+ const visual=blocks.length===art.length&&blocks.every((e,i)=>e.querySelector('figcaption').textContent===art[i].en&&
+ (e.querySelector('.caption')?.textContent||'')===art[i].zh&&exact([...e.querySelectorAll('.legend-zh p')],art[i].legend||[]));
+ const turns=q('.unit').every((e,i)=>+e.dataset.pgnum===units[i].pg&&(e.dataset.break||'')===(units[i].breakAt||''));
+ const scans=q('.viewer img');let decoded=0;
+ for (const el of scans){el.loading='eager';await el.decode();if(el.naturalWidth&&el.naturalHeight)decoded++}
+ let copy=true;
+ const parts=q('.en');
+ if(parts.length>1){
+  const s=getSelection(),r=document.createRange();r.setStart(parts[0],0);r.setEnd(parts[1],parts[1].childNodes.length);s.removeAllRanges();s.addRange(r);
+  const e=new ClipboardEvent('copy',{clipboardData:new DataTransfer(),bubbles:true,cancelable:true});document.dispatchEvent(e);
+  copy=e.clipboardData.getData('text/plain').trim().replace(/\s+/g,' ')===[parts[0].textContent,...q('#paper h2 [lang=en],#paper h3 [lang=en],#paper h4 [lang=en]').filter(t=>(parts[0].compareDocumentPosition(t)&4)&&(parts[1].compareDocumentPosition(t)&2)).map(t=>t.textContent),parts[1].textContent].join(' ').trim().replace(/\s+/g,' ');s.removeAllRanges()
+ }
+ const intro=exact(q('#intro dd'),d.intro)&&q('.cover h1')[0].textContent===d.title&&q('.cover p')[0].textContent===d.zh;
+ return {intro,scans:decoded===d.pages.length&&decoded>0,decoded,visual,turns,copy,refs:exact(q('.end li'),refs.map(r=>r.text)),byline:!d.authors||document.querySelector('.author span').textContent===d.authors,
+ legends:q('.legend-zh').length,footAnchors:q('a[data-ref^="fig-note-"]').length};
+ });
+ for(const [label,ok] of Object.entries(r.coverage))if(ok===false)check(false,label);
+ if(c.refs){
+ r.referencePages=await p.evaluate(()=>{
+  const labels=JSON.parse(document.querySelector('#paper-data').textContent).blocks.flatMap(b=>b.refs||[]);
+  const lis=[...document.querySelectorAll('#references li')];
+  return lis.every((li,i)=>+li.closest('.ref-leaf').dataset.pgnum===labels[i].pg&&+li.dataset.refpage===labels[i].pg)
+ });
+ check(r.referencePages,'reference original page groups');
+ const end=p.locator('#references li').last(),leaf=end.locator('xpath=../..');
+ await end.evaluate(e=>e.scrollIntoView({block:'start'}));
+ const folio=leaf.locator('.folio');await folio.click();check(await p.isVisible('#scan'),'reference original');await p.keyboard.press('Escape');
+ if(await p.evaluate(()=>document.querySelector('#paper').lastElementChild.id==='references'&&document.documentElement.scrollHeight>innerHeight)){
+  await p.evaluate(()=>scrollTo(0,document.documentElement.scrollHeight));await sleep(150);
+  // Locator.click auto-scrolls sticky controls and changes the current leaf before pointerdown.
+  const hit=await p.locator('#page').boundingBox();check(hit.y>=0&&hit.y<150,'sticky');
+  const y=await p.evaluate(()=>scrollY);
+  await p.mouse.click(hit.x+hit.width/2,hit.y+hit.height/2);
+  check(Math.abs((await p.evaluate(()=>scrollY))-y)<2,'scan displaced reading position');
+  const expected=await end.getAttribute('data-refpage');
+  check(await p.locator('.viewer img:visible').evaluate((el,i)=>el===document.querySelectorAll('.viewer img')[+i-1],expected),'last reference page');
+  await p.keyboard.press('Escape')
+ }
+ }
+ if(r.coverage.legends){
+ const t=p.locator('.legend-zh').first();await t.locator('summary').click();check(await t.locator('p').first().isVisible(),'figure text');await t.locator('summary').click()
+ }
+ if(r.coverage.footAnchors){
+ await p.locator('a[data-ref^="fig-note-"]').first().click();check(await p.isVisible('#ret'),'footnote return');await p.click('#ret')
+ }
+ if(c.scans>1){await p.click('#page');const orig=await p.locator('#sheet').innerText();
+ const forward=await p.isEnabled('#next');await p.click(forward?'#next':'#prev');check(await p.locator('#sheet').innerText()!==orig,'page turn');
+ await p.click(forward?'#prev':'#next');check(await p.locator('#sheet').innerText()===orig,'original page');await p.keyboard.press('Escape')}
+ const jump=p.locator('.unit').nth(Math.floor(c.units*.5));await jump.evaluate(e=>e.scrollIntoView({block:'start'}));await sleep(390);
+ const old=await p.evaluate(()=>scrollY);
+ await p.reload({waitUntil:'load'});await p.evaluate(()=>document.fonts.ready);await sleep(250);
+ r.resumeDelta=await p.evaluate(()=>scrollY)-old;check(Math.abs(r.resumeDelta)<15,'resume drift '+r.resumeDelta);
+ check(await p.locator('.unit .zh:visible').count()===1,'restore translation');
+ if(c.notes){await fit(390);const s=p.locator('.side').first();if(!await s.evaluate(el=>el.open))await s.locator('summary').click();check(await s.locator('aside').first().isVisible(),'mobile note')}
+ }catch(e){r.fail.push('exception '+String(e).slice(0,300))}
+ check(!r.errors.length&&!r.network.length&&!r.warnings.length,'console/network');
+ if(r.fail.length)process.exitCode=1;console.log(key,JSON.stringify(r.content),JSON.stringify(r.fail),JSON.stringify(r.warnings.slice(0,2)));
+ fs.writeFileSync(key+'-ui.json',JSON.stringify(r,null,2));await p.close();
+}
+}finally{await b.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});

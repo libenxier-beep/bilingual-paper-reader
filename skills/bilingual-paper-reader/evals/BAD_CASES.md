@@ -1,0 +1,32 @@
+# 论文精读反例集
+
+维护脚本时读。正常制稿不必加载本页。复现用合成材料，无需论文、联网或模型调用。
+
+| 编号 | 不能接受的做法 | 期望行为 | 验证入口 |
+|---|---|---|---|
+| B01 | 底稿漏一句或重复一段，靠“译文条数等于底稿条数”证明完整 | 从 PDF 抽出的页文本反查，给出疑点与原页。裁图里的字在图上确认，不抄成正文 | bad_cases / missing_or_duplicate、single_missing_qualifier |
+| B02 | 把正文里的 [PAGE 02] 识别成分页，把扫描页当作空白 | 按页指纹拆分，扫描页转人工核图，跨页段落和文献计入各自页 | bad_cases / literal_page、scan、crosspage |
+| B03 | 用一处找不到的引文证明导言正确，或只核正文 | 每行至少有一个来源，可关联多段。片段必须唯一命中。首屏单独计入校对并比对实际页面 | bad_cases / intro_basis，smoke / review-gap |
+| B04 | 改稿后照搬旧回执，或因改了一句重审全书 | 版本及报告内容可核验。只复核变化、直接相邻块和已登记依赖。单改导言只复核导言 | bad_cases / delta，smoke / review-front |
+| B05 | 把 30% 译成 3%，把 5 ms 译成 5 秒，把相关说成因果 | 只提示，结合上下文裁决。30 percent 与百分之30、5 ms 与 5 毫秒应视为可接受对应 | bad_cases / semantic_triage |
+| B06 | 遇无题注图就停止查找交接正文，或按文本排序把 b1000 放到 b101 之前 | 保留切口两侧的实际译文、夹图和空图注确认，沿用底稿顺序 | bad_cases / unlabelled_figures |
+| B07 | 脚注跨两处点译或与高亮、图表链接冲突 | 组装时定位并停止。相邻且不重叠允许通过 | bad_cases / footnote_intervals |
+| B08 | 无效层级、类型、表格缺少裁图或非文字旁注标题混入正文 | 在输入处说明具体块号 | bad_cases / bad_fields |
+| B09 | 交付文件已写出，浏览器检查失败却留下正式副本 | 只撤回本次创建的文件，允许重试，已有文件不能覆盖 | bad_cases / delivery_rollback，smoke / delivery |
+
+## 需要人或 Agent 判断的反例
+
+| 原句 | 误读 | 可接受的译法 | 检查问题 |
+|---|---|---|---|
+| Not all models improved. | 所有模型都没有提升。 | 并非所有模型都有提升。 | 否定整个集合还是部分成员？ |
+| We found no significant difference. | 两组效果完全相同。 | 未发现显著差异。 | “未发现”是否被说成“已证实”？ |
+| The change may help when samples are independent. | 这一改动有效。 | 样本彼此独立时，这一改动可能有帮助。 | 条件与推测语气是否同时保留？ |
+| A is associated with B. | A 导致了 B。 | A 与 B 相关。 | 作者有没有给出因果依据？ |
+
+即使自动检查沉默，也要回看影响结论的原句。只在调整规则时挑相关反例对照，勿把所有句子都变成分类任务。
+
+## 运行
+
+- 快速回归用 `"$PY" -B evals/bad_cases.py`，只用 Python 标准库。
+- 集成回归另需 reportlab 和浏览器依赖。执行 `"$PY" -B scripts/doctor.py --smoke` 及 `"$PY" -B evals/smoke.py`，用临时模拟论文。仅在维护时运行。
+- 只有更改触发边界时才在新会话按 trigger-prompts.csv 盲测。先发送 prompt，再对照 should_trigger 和 expected_evidence。格式通过不能作为真实触发证据。

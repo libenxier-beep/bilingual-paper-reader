@@ -1,0 +1,55 @@
+"""Advisory signals, never translation verdicts. Run locally, not once per worker."""
+import argparse,re,json,unicodedata
+from collections import Counter
+from pathlib import Path
+
+def nums(s):
+    s=unicodedata.normalize('NFKC',s).replace('−','-')
+    s=re.sub(r'(?<=\d),(?=\d{3}(?!\d))','',s)
+    s=re.sub(r'百分之(\d+(?:\.\d+)?)',r'\1%',s)
+    s=re.sub(r'(?<=\d)\s*(?:percent\b|%)','%',s,flags=re.I)
+    s=re.sub(r'(?<![\d.])0+(?=\d)','',s)
+    return Counter(re.findall(r'(?<![0-9])(?:[+-]?\d+(?:\.\d+)?|[+-]?\.\d+)(?:[eE][+-]?\d+)?%?',s))
+
+CUES=[
+    ('negation',r'\b(?:not|never|no|neither|without|cannot|unless|except)\b|n[’\']t\b',r'[不未非无没否难]|除|缺乏|无法'),
+    ('scope',r'\b(?:only|unless|assuming|provided that|under the assumption|restricted to)\b',r'仅|只|除非|假[定设]|前提|条件|限于|才|唯|当'),
+    ('certainty',r'\b(?:might|may|could|suggests?|suggesting|possibly|likely)\b',r'可|或|推测|提示|似乎|倾向|认为|大概|有望|有助|表明'),
+]
+def flags(row,terms):
+    en,zh=row['en'],row['zh']
+    result=[]
+    if nums(en)!=nums(zh):result.append('number')
+    for k,src,dst in CUES:
+        if re.search(src,en,re.I) and not re.search(dst,zh):result.append(k)
+    if re.search(r'\b(?:associated with|correlat\w*)\b',en,re.I) and re.search('导致|引起|造成',zh):
+        result.append('causality')
+    if (re.search(r'\b(?:higher|greater|more) than\b',en,re.I) and re.search(r'低于|小于|少于',zh) or
+        re.search(r'\b(?:lower|less|fewer) than\b',en,re.I) and re.search(r'高于|大于|多于',zh)):
+        result.append('direction')
+    symbols=lambda s:Counter(re.findall(r'<=|>=|[<>]',unicodedata.normalize('NFKC',s).replace('≤','<=').replace('≥','>=')))
+    if symbols(en)!=symbols(zh):result.append('inequality')
+    if re.search(r'\b\d+(?:\.\d+)?\s*(?:ms|kg|mg|GHz|MHz|km|mm|mL|kWh)\b',en):
+        units={'ms':'毫秒','kg':'千克|公斤','mg':'毫克','GHz':'吉赫','MHz':'兆赫','km':'公里|千米','mm':'毫米','mL':'毫升','kWh':'千瓦时'}
+        for unit,alias in units.items():
+            if re.search(r'\d\s*'+unit+r'\b',en) and not re.search(r'(?<![A-Za-z])'+unit+r'(?![A-Za-z])|'+alias,zh):
+                result.append('unit');break
+    for term,choices in terms.items():
+        if isinstance(choices,str):
+            # Parentheses in prose glossaries usually contain usage notes.
+            choices=[choices.partition('（')[0].strip()]
+        if term.casefold() in zh.casefold():continue
+        if re.search(r'(?<!\w)'+re.escape(term)+r'(?!\w)',en,re.I) and not any(v and v in zh for v in choices):
+            result.append('term '+term)
+    return result
+
+def run(data,terms):
+    rows=data['rows'] if 'rows' in data else [u for b in data['blocks'] for u in b.get('units',[])]
+    return [{'id':u.get('id',str(i+1)),'flags':f} for i,u in enumerate(rows) if (f:=flags(u,terms))]
+
+if __name__=='__main__':
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('data');p.add_argument('--terms')
+    a=p.parse_args()
+    load=lambda f:json.loads(Path(f).read_text(encoding='utf8'))
+    print(json.dumps(run(load(a.data),load(a.terms) if a.terms else {}),indent=2,ensure_ascii=False))
