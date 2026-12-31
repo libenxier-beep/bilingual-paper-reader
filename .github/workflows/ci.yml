@@ -5,6 +5,12 @@ permissions:
 jobs:
   reader:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        installer: [uv, pip]
+    env:
+      USE_UV: ${{ matrix.installer == 'uv' && '1' || '0' }}
     timeout-minutes: 12
     defaults:
       run:
@@ -17,15 +23,18 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Prepare uv
+        if: matrix.installer == 'uv'
+        run: |
+          python -m pip install uv
+          uv --version
       - name: Locate Chrome
         run: |
           chrome=$(command -v google-chrome)
           echo "CHROME_BIN=$chrome" >> "$GITHUB_ENV"
       - name: Install and check environment
-        run: bash setup.sh
+        run: bash setup.sh --test
       - name: Regression cases
         run: .venv/bin/python -B evals/bad_cases.py -v
       - name: Synthetic PDF to offline HTML in Chrome
-        run: |
-          .venv/bin/python -m pip install reportlab
-          .venv/bin/python -B evals/smoke.py
+        run: .venv/bin/python -B evals/smoke.py
