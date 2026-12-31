@@ -1,34 +1,5 @@
 <!DOCTYPE html><html lang="zh-Hans" data-mode="read"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#1d1d1f">
 <title>What Counts as Reading? · 原文精读</title>
-<!--
-第一阶段 · 炭黑母版 v1 | 仅在副本中替换 script#paper-data 的文本 {}，其他代码由本文件提供。
-使用 UTF-8 JSON 序列化，必须将 JSON 字符串中的所有 < 转义为 \u003c，勿手拼 JS，勿展开 base64 送进模型。
-Python: raw=json.dumps(data,ensure_ascii=False).replace('<',r'\u003c')
-tag='<script '+'id="paper-data" type="application/json">'
-html=html.replace(tag+'{}'+'</script>',tag+raw+'</script>',1)
-删除副本内的 template#prompt 元素及其内容，去除提示词原文。勿修改母版。
-数据示意（选填字段没有就省略，所有文本都是纯文本，不能放 HTML）：
-{
- "id":"论文的稳定唯一标识或 DOI","title":"英文原题","italic":"题中单个短连接词，可省略","zh":"中文题名",
- "journal":"期刊或来源","issue":"卷期","authors":"完整署名","meta":"年份及页码","url":"https://…",
- "intro":["研究背景","要解决的问题","核心观点与条件"],
- "pages":[{"label":"原页码","src":"data:image/jpeg;base64,…"}],
- "blocks":[
-   {"h":1,"no":"00","en":"Abstract","zh":"摘要","pg":1},
-   {"units":[{"en":"完整英文。","zh":"完整翻译。","pg":1,"marks":[["term","原句中连续的精确字串"]],"note":{"kind":"term","title":"标题","text":"中文旁注","back":"01"}}]},
-   {"h":1,"no":"01","en":"Introduction","zh":"引言","pg":1},
-   {"units":[{"en":"…","zh":"…","links":[["Figure 1","fig1"]]}]},
-   {"id":"fig1","src":"data:image/png;base64,…","alt":"描述","en":"原题注","zh":"题注译文","pg":2},
-   {"id":"tab1","rows":[["列名","列名"],["值","值"]],"en":"题注","zh":"译文"},
-   {"refs":[{"text":"完整文献条目","pg":2}],"en":"References","zh":"参考文献","pg":2}
- ]
-}
-blocks 按原文顺序。h 为 1/2/3，no 是显示编号。没有摘要就从实际首节或首段开始。每个 units 数组只放一个自然段，可有多个单元。
-pg 从 1 开始，指 pages 阵列中的位置，未填沿用上一处。跨页单元用 breakAt 指定下一页开头精确子串。无图像时 pages 留空，用 url 提供来源。
-marks 的 kind 取 thesis / term / risk / condition。可指定第三项为片段在英文中的起始字符偏移（UTF-16）。不要重叠。
-note.back 可省略，指向另一自然段号或单元号如 04b。links 精确匹配原句字串，目标为图表 id。图、公式以清晰内嵌图片呈现，表格用 rows 或图片。
-脚注、致谢和附录依原顺序用 h 与 units 生成。refs 仅用于真实文献。没有的字段不编造。保留字体和许可证。
--->
 <script id="paper-data" type="application/json">{"id":"sample01","journal":"Reading Lab","issue":"原创演示 · 非研究结果","title":"What Counts as Reading?","zh":"怎样才算读过？","blocks":[{"h":1,"no":"00","en":"Abstract","zh":"摘要"},{"units":[{"en":"A student can finish a summary in two minutes and still have no idea why the authors chose one comparison group over another.","zh":"学生两分钟就能读完摘要，却可能依然说不清作者为什么选了这个对照组，而没选另一个。","marks":[["term","comparison group"]],"note":{"kind":"term","title":"作者拿谁跟谁比？","text":"假设要研究晨读的效果。拿晨读的学生和从不阅读的学生比，还是和晚上阅读的学生比？两种比较回答的问题不同。"}}]},{"units":[{"en":"We propose a simple test. Close the paper and explain how a different choice might change the conclusion.","zh":"我们提出一个简单的检验方法。合上论文，解释一下换个选择可能会怎样改变结论。"}]}]}</script>
 <style>
 *{box-sizing:border-box}
@@ -406,9 +377,7 @@ figure .caption{display:block;font-size:calc(var(--size)*.92)}
 #figsize{padding:0 12px;font-weight:550;background:var(--secondary);white-space:nowrap}
 .starter{max-width:860px;padding-bottom:68px}
 .starter .quick{padding:24px 0;display:grid;grid-template-columns:100px 1fr;gap:12px;border-bottom:1px solid var(--line);line-height:1.8}
-.starter h3{font:600 21px/1.5 var(--ui);margin-top:32px}
-.manual p{font:400 17px/1.9 var(--ui);letter-spacing:.02em;color:#403E39;margin-top:14px;overflow-wrap:anywhere}
-@media(max-width:640px){.starter .quick{display:block}.starter .quick b{display:block;margin-bottom:6px}.starter h3{font-size:19px}.manual p{font-size:16px}.mast .imprint.lengthy>div{display:block}.mast .imprint.lengthy>div svg{display:none}.mast .imprint.lengthy>div i{text-wrap:balance}.author small{overflow-wrap:anywhere}.mast .imprint>div{display:grid;grid-template-columns:auto minmax(0,1fr)}.mast .cover.long .author{margin-top:11px}}
+@media(max-width:640px){.starter .quick{display:block}.starter .quick b{display:block;margin-bottom:6px}.mast .imprint.lengthy>div{display:block}.mast .imprint.lengthy>div svg{display:none}.mast .imprint.lengthy>div i{text-wrap:balance}.author small{overflow-wrap:anywhere}.mast .imprint>div{display:grid;grid-template-columns:auto minmax(0,1fr)}.mast .cover.long .author{margin-top:11px}}
 @media(max-width:370px){.marks{column-gap:12px}}
 @media(max-width:520px){.unit .trans{max-width:44px}.mast .cover p{text-wrap:balance}}
 @media(min-width:881px){.mast .author{max-width:34%;flex-shrink:1}.mast .long .author,:root.large .mast .author{max-width:none}}
@@ -464,11 +433,10 @@ figure .caption{display:block;font-size:calc(var(--size)*.92)}
 <dialog id="scan" aria-label="原刊影印"><div class="dialoghead"><div><button id="prev" aria-label="上一页"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round"><path d="m15 6-6 6 6 6"/></svg></button><strong id="sheet"></strong><button id="next" aria-label="下一页"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round"><path d="m9 6 6 6-6 6"/></svg></button></div><div><button id="zoom">放大</button><button type="button" class="close" aria-label="关闭"><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5l14 14M19 5 5 19"/></svg></button></div></div><div class="viewer" tabindex="0"></div></dialog>
 <dialog id="bigfig" aria-label="放大图片"><div class="dialoghead"><strong>图表</strong><div><button type="button" id="figsize" aria-pressed="false">原尺寸</button><button type="button" class="close" aria-label="关闭"><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5l14 14M19 5 5 19"/></svg></button></div></div><div class="image-pan" tabindex="0" aria-label="图片，可滚动查看"><button aria-label="切换图片缩放"><img class="fit" alt=""></button></div></dialog>
 <div id="toast" role="status" hidden><span></span><button id="ret">返回</button><button id="dismiss" aria-label="关闭提示"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5l14 14M19 5 5 19"/></svg></button></div>
-
 <script>(()=>{
 'use strict';
 const $=id=>document.getElementById(id), all=sel=>Array.from(document.querySelectorAll(sel)), one=sel=>document.querySelector(sel);
-const doc=JSON.parse($('paper-data').textContent), guide=$('prompt');
+const doc=JSON.parse($('paper-data').textContent);
 const item=(q)=>document.querySelector(q);
 const titleNode=item('.cover h1'), brand=item('.imprint i'), imprintButton=item('.imprint button');
 const author=item('.author span'),smallMeta=item('.author small'),chinese=item('.cover p');
@@ -480,34 +448,15 @@ const url=/^https?:\/\/[^\s]+$/i.test(doc.url||'')?doc.url:'';
 const imageList=doc.pages||[], hasScan=!!imageList.length, pageName=i=>String(imageList[i-1]?.label||i);
 function setText(el,v){el.textContent=v||'';el.hidden=!v}
 if(!doc.blocks){
- if(!guide)throw new Error('未填入论文数据');
- const txt=guide.content.textContent.trim();
  $('bar').hidden=true;item('main').className='wrap starter';
- item('main').innerHTML='<div class="quick"><b>使用方法</b><p>点「复制 Prompt」，把提示词、新论文和这份母版一起交给 Agent。</p></div><div class="manual"></div>';
+ item('main').innerHTML='<div class="quick"><b>使用方法</b><p>这是空白阅读器。请将英文 PDF 交给已安装 bilingual-paper-reader 的 Agent 制作精读版。阅读时打开生成的 HTML 文件。</p></div>';
  item('footer').hidden=true;item('.skip').hidden=true;
- brand.textContent='Close Reading';item('.imprint span').textContent='第一阶段';
+ brand.textContent='Close Reading';item('.imprint span').textContent='阅读器母版';
  titleNode.innerHTML='Reading <i>the</i> Original';chinese.textContent='双语论文精读';
  author.textContent='炭黑母版';smallMeta.textContent='离线单文件';
- imprintButton.removeAttribute('data-pg');imprintButton.textContent='复制 Prompt';
- let section;
- for(const line of txt.split('\n').slice(1)){
-  if(!line)continue;
-  const h=/^\d{2}　/.test(line);
-  if(!section||h){section=document.createElement('section');item('.manual').append(section)}
-  let el=document.createElement(h?'h3':'p');el.textContent=line;section.append(el);
- }
- imprintButton.onclick=async()=>{
-  let success=false;
-  try{await navigator.clipboard.writeText(txt);success=true}catch{
-   const area=document.createElement('textarea');area.value=txt;area.style.cssText='position:fixed;inset:24px;width:90vw;height:80vh;z-index:100';document.body.append(area);area.select();
-   try{success=document.execCommand('copy')}catch{}
-   if(success)area.remove();else{area.onblur=()=>area.remove();area.focus();area.select()}
-  }
-  imprintButton.textContent=success?'已复制':'请手动复制';setTimeout(()=>imprintButton.textContent='复制 Prompt',2200);
- };
+ imprintButton.hidden=true;
  return;
 }
-guide?.remove();
 if(!doc.blocks.length||!doc.title)throw new Error('缺少原题或原文');
 document.title=[doc.title,doc.zh,'原文精读'].filter(Boolean).join(' · ');
 titleNode.textContent=doc.title;

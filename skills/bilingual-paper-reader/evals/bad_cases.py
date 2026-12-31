@@ -1,5 +1,5 @@
 """Cheap regressions. Run directly with Python, no PDF packages, browser or model."""
-import hashlib,os,sys,tempfile,unittest
+import hashlib,json,os,re,sys,tempfile,unittest
 from pathlib import Path
 from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'scripts'))
@@ -43,7 +43,46 @@ class Cases(unittest.TestCase):
         x=source_check.inspect(self.source(''),dict(title='Title',blocks=[]),dict(refs=[]))
         self.assertIn('manual',x['1'])
 
+    def test_document_routes(self):
+        root=Path(__file__).resolve().parents[1]
+        refs=root/'references'
+        entry=(root/'SKILL.md').read_text(encoding='utf8')
+        self.assertFalse((refs/'reading.txt').exists())
+        for path in [root/'SKILL.md',root/'README.md',*refs.glob('*.md')]:
+            body=path.read_text(encoding='utf8')
+            self.assertNotIn('reading.txt',body,str(path))
+            if path.parent==refs:
+                self.assertIn('](references/'+path.name,entry)
+            for link in re.findall(r'\]\(([^)\s]+)\)',body):
+                if '://' in link:continue
+                name,_,section=link.partition('#')
+                target=(path.parent/name).resolve() if name else path
+                if not target.is_relative_to(root):continue  # optional repo-level docs
+                self.assertTrue(target.is_file(),f'{path.name}: {link}')
+                if section:
+                    headings=re.findall(r'^#+ (.+)$',target.read_text(encoding='utf8'),re.M)
+                    self.assertIn(section,[h.lower().replace(' ','-') for h in headings],link)
+        template=(root/'assets/reader.html').read_text(encoding='utf8')
+        self.assertNotRegex(template,r"""(?i)<template\b[^>]*\bid\s*=\s*['"]?prompt\b|复制\s*Prompt|template#prompt""")
+
+    def test_document_examples(self):
+        refs=Path(__file__).resolve().parents[1]/'references'
+        source=(refs/'source.md').read_text(encoding='utf8')
+        translation=(refs/'translation.md').read_text(encoding='utf8')
+        # Run the published inline examples through the same validators as real inputs.
+        def example(text,key):
+            values=(v for v in re.findall(r'`([^`\n]+)`',text) if '"'+key+'"' in v)
+            return json.loads(next(values))
+        front,table=example(source,'intro'),example(source,'rows')
+        self.assertEqual(len(front['intro']),3)
+        assemble.intro_evidence(front,dict(blocks=[dict(en='only when')] * 20))
+        reader.validate_block(table,'tab1')
+        mark=example(translation,'nth')
+        self.assertEqual(reader.select_mark('memory and memory',mark)[2],11)
+
     def test_invalid_intro_basis(self):
+        with self.assertRaisesRegex(ValueError,'intro_sources'):
+            assemble.intro_evidence({},dict(blocks=[]))
         for group in ([],['b009'],[dict(id='b001',quote='invented')],[dict(id='b001',quote='we')]):
             with self.subTest(group=group),self.assertRaises(ValueError):
                 assemble.intro_evidence(dict(intro_sources=[['b001'],['b001'],group]),dict(blocks=[dict(en='we think we can')]))

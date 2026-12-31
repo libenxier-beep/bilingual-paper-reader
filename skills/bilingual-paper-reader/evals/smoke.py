@@ -83,6 +83,8 @@ with tempfile.TemporaryDirectory() as tmp:
         return [json.loads(line) for line in t.splitlines()]
     assert len(evidence('--all'))==8
     assert evidence('--ids','b006')[-1]['rows'][1]==['A','0.020']
+    html=(w/'candidate.html').read_text(encoding='utf8')
+    assert '<template id="prompt">' not in html and '复制 Prompt' not in html
     ui=json.loads((w/'candidate-ui.json').read_text())
     assert ui['coverage']['tables'] and ui['content']['tableRows']==[2] and ui['coverage']['positions']
     assert evidence('--ids','front')[0]['context']==['b001','b003','b005']
