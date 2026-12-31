@@ -44,18 +44,37 @@ for(const loc of process.argv.slice(2)){
  await p.click('#toc');const sel=p.locator('.toc-link').nth(c.headings>1?1:0);const dest=await sel.getAttribute('href');await sel.click();r.chapter=dest;
  check(!await p.isVisible('#contents')&&(await p.locator(dest).boundingBox()).y>=50,'toc');
  await p.click('#page');r.sheet=await p.locator('#sheet').textContent();await p.click('#zoom');check(await p.isVisible('.viewer.zoom img:visible'),'scan zoom');await p.keyboard.press('Escape');
- if(c.imgs.length){await p.locator('.magnify').first().click();check(await p.isVisible('#bigfig'),'zoom');await p.keyboard.press('Escape')}
+ if(c.imgs.length){
+  await p.locator('.magnify').first().click();check(await p.isVisible('#bigfig'),'zoom');
+  await p.click('#figsize');
+  check(await p.locator('#bigfig img').evaluate(async img=>{await img.decode();return img.offsetWidth===img.naturalWidth&&img.closest('.image-pan').scrollWidth>=img.naturalWidth}),'original size');
+  await p.click('#figsize');check(await p.locator('#bigfig img.fit').count()===1,'fit image');
+  await p.keyboard.press('Escape');
+ }
  if(c.notes)await p.locator('.anchor').first().click();
  if(await p.locator('a[data-ref]').count()){
   await p.locator('a[data-ref]').first().click();check(await p.isVisible('#ret'),'crosslink');await p.click('#ret')
  }
 r.coverage=await p.evaluate(async()=>{
  const q=s=>[...document.querySelectorAll(s)],d=JSON.parse(document.querySelector('#paper-data').textContent),refs=d.blocks.flatMap(b=>b.refs||[]);
- const art=d.blocks.filter(b=>b.src),units=d.blocks.flatMap(b=>b.units||[]);
+ const art=d.blocks.filter(b=>b.src||b.rows),units=d.blocks.flatMap(b=>b.units||[]);
  const exact=(arr,exp)=>arr.length===exp.length&&arr.every((el,i)=>el.textContent===exp[i]);
  const eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
  const blocks=q('figure');
- const visual=blocks.length===art.length&&blocks.every((e,i)=>e.querySelector('figcaption').textContent===art[i].en&&
+ const tables=blocks.every((fig,i)=>{
+   const t=fig.querySelector('table'),expected=art[i]?.rows;
+   return !expected?!t:!!t&&eq([...t.rows].map(r=>[...r.cells].map(c=>c.textContent)),expected);
+ });
+ const positions=q('.unit .en').every((e,i)=>{
+   let start=0;const marks=[];
+   for(const n of e.childNodes){
+     if(n.nodeName==='MARK')marks.push([n.className,n.textContent,start]);
+     start+=n.textContent.length;
+   }
+   const u=units[i];
+   return u&&eq(marks,(u.marks||[]).map(([kind,text,offset])=>[kind,text,offset??u.en.indexOf(text)]).sort((a,b)=>a[2]-b[2]));
+ });
+ const visual=blocks.length===art.length&&blocks.every((e,i)=>e.querySelector('figcaption').textContent===art[i].en&&!!e.querySelector('img')===!!art[i].src&&
  (e.querySelector('.caption')?.textContent||'')===art[i].zh&&exact([...e.querySelectorAll('.legend-zh p')],art[i].legend||[]));
  const turns=q('.unit').every((e,i)=>+e.dataset.pgnum===units[i].pg&&(e.dataset.break||'')===(units[i].breakAt||''));
  const scans=q('.viewer img');let decoded=0;
@@ -68,7 +87,7 @@ r.coverage=await p.evaluate(async()=>{
   copy=e.clipboardData.getData('text/plain').trim().replace(/\s+/g,' ')===[parts[0].textContent,...q('#paper h2 [lang=en],#paper h3 [lang=en],#paper h4 [lang=en]').filter(t=>(parts[0].compareDocumentPosition(t)&4)&&(parts[1].compareDocumentPosition(t)&2)).map(t=>t.textContent),parts[1].textContent].join(' ').trim().replace(/\s+/g,' ');s.removeAllRanges()
  }
  const intro=exact(q('#intro dd'),d.intro)&&q('.cover h1')[0].textContent===d.title&&q('.cover p')[0].textContent===d.zh;
- return {intro,scans:decoded===d.pages.length&&decoded>0,decoded,visual,turns,copy,refs:exact(q('.end li'),refs.map(r=>r.text)),byline:!d.authors||document.querySelector('.author span').textContent===d.authors,
+ return {intro,tables,positions,scans:decoded===d.pages.length&&decoded>0,decoded,visual,turns,copy,refs:exact(q('.end li'),refs.map(r=>r.text)),byline:!d.authors||document.querySelector('.author span').textContent===d.authors,
  legends:q('.legend-zh').length,footAnchors:q('a[data-ref^="fig-note-"]').length};
  });
  for(const [label,ok] of Object.entries(r.coverage))if(ok===false)check(false,label);

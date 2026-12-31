@@ -47,12 +47,20 @@ def inputs():
     return {k:sha(k) for k in ('source.pdf','inventory.json','primary.txt','layout.json','bib.json','glossary.json')+(('workflow.json',) if Path('workflow.json').is_file() else ())}
 def weight(s):return max(len(s.split()),(len(s)+6)//7)
 def validate_block(blk,k):
+    if 'rows' in blk:
+        rows=blk['rows']
+        check(blk.get('kind')=='table' and not blk.get('h'),'rows only on a table '+k)
+        check(isinstance(rows,list) and len(rows)>=2 and isinstance(rows[0],list) and rows[0],
+              'expected a header and data rows '+k)
+        check(all(isinstance(row,list) and len(row)==len(rows[0]) and
+                  all(isinstance(cell,str) for cell in row) for row in rows),
+              'expected a rectangular table of strings '+k)
     if 'h' in blk:
         check(type(blk['h'])==int and blk['h'] in (1,2,3) and not blk.get('crop'),'bad heading '+k)
     check(blk.get('kind','p') in ('p','info','footnote','figure','table','equation'),'bad kind '+k)
     check(isinstance(blk.get('en',''),str),'bad English '+k)
     if blk.get('kind') in ('figure','table','equation'):
-        check(blk.get('crop') and blk.get('alt'),'missing crop or alt '+k)
+        check((blk.get('crop') or blk.get('rows')) and blk.get('alt'),'missing crop/rows or alt '+k)
 
 def plan(budget,limit,lanes,preview=False):
     import continuity
@@ -68,12 +76,12 @@ def plan(budget,limit,lanes,preview=False):
         validate_block(blk,k)
         pg=blk.get('pg')
         check(type(pg)==int and 1<=pg<=inv['pages'],'page mismatch '+k)
-        if blk.get('crop'):
+        if blk.get('crop') or blk.get('rows'):
             check(blk.get('id') and blk['id'] not in figids,'repeated figure ID')
             figids.add(blk['id'])
         en=blk.get('en','')
         if not en.strip():
-            check(blk.get('crop') and blk.get('alt'),'empty block '+k);continue
+            check((blk.get('crop') or blk.get('rows')) and blk.get('alt'),'empty block '+k);continue
         if blk.get('breakAt'):
             check(en.count(blk['breakAt'])==1 and pg<inv['pages'],'invalid page turn '+k)
         if blk.get('h')==1:sec=blk.get('no','')+' '+en;sub=''
@@ -126,6 +134,29 @@ def points(s,sub):
 def chinese(v,k):
     check(isinstance(v,str) and v.strip() and re.search(r'[\u3400-\u9fff]',v),'missing Chinese '+k)
     check(not re.search(r'未翻译|待翻译|此处省略|^\s*TODO',v),'placeholder '+k)
+def select_mark(s,mark):
+    check(isinstance(mark,list) and len(mark) in (2,3),'expected [kind,phrase] or [kind,phrase,locator]')
+    kind,term=mark[:2]
+    check(kind in ('term','risk','condition','thesis'),'unknown mark '+str(kind))
+    check(isinstance(term,str) and term.strip(),'expected exact mark text')
+    if len(mark)==2:return kind,term,points(s,term)
+    loc=mark[2]
+    if isinstance(loc,dict):
+        check(set(loc)=={'nth'} and type(loc['nth']) is int and loc['nth']>0,'invalid occurrence')
+        pos=next((m.start() for n,m in enumerate(re.finditer(re.escape(term),s),1) if n==loc['nth']),-1)
+    else:
+        pos=loc  # Optional zero-based Python character index in the source block.
+    check(type(pos) is int and pos>=0 and s.startswith(term,pos),'mark locator mismatch: '+term[:45])
+    return kind,term,pos
+
+def mark_ranges(u):
+    # The reader uses UTF-16 offsets. All Python overlap checks use code points.
+    s=u['en']
+    for mark in u.get('marks',[]):
+        term=mark[1]
+        i=s.index(term) if len(mark)==2 else len(s.encode('utf-16-le')[:2*mark[2]].decode('utf-16-le'))
+        yield i,i+len(term)
+
 def split(r,v):
     key,s=r['id'],r['en']
     if isinstance(v,str):v={'zh':v}
@@ -134,20 +165,24 @@ def split(r,v):
     for a,t in v.get('cuts',[]):cuts.append(points(s,a));zh.append(t)
     cuts.append(len(s))
     check(all(a<b for a,b in zip(cuts,cuts[1:])),'cut order '+key)
-    units=[]
+    units=[];starts=[]
     for j,t in enumerate(zh):
+        chunk=s[cuts[j]:cuts[j+1]]
+        starts.append(cuts[j]+len(chunk)-len(chunk.lstrip()))
         chinese(t,key)
         units.append({'en':s[cuts[j]:cuts[j+1]].strip(),'zh':t.strip()})
     norm=lambda t:' '.join(t.split())
     check(norm(' '.join(u['en'] for u in units))==norm(s),'source modified '+key)
-    for kind,term in v.get('marks',[]):
-        check(kind in ('term','risk','condition','thesis'),'unknown mark '+key)
-        points(s,term);u=next((u for u in units if term in u['en']),None)
-        check(u,'cross-unit highlight '+key)
-        for _,other in u.get('marks',[]):
-            i,j=u['en'].index(term),u['en'].index(other)
-            check(i+len(term)<=j or j+len(other)<=i,'marks overlap '+key)
-        u.setdefault('marks',[]).append([kind,term])
+    for mark in v.get('marks',[]):
+        kind,term,pos=select_mark(s,mark)
+        j=next((n for n,start in enumerate(starts) if start<=pos<start+len(units[n]['en'])),None)
+        check(j is not None,'mark outside text '+key)
+        u=units[j];i=pos-starts[j]
+        check(u['en'].startswith(term,i),'cross-unit highlight '+key)
+        check(all(i+len(term)<=lo or i>=hi for lo,hi in mark_ranges(u)),'marks overlap '+key)
+        out=[kind,term]
+        if len(mark)==3:out.append(len(u['en'][:i].encode('utf-16-le'))//2)
+        u.setdefault('marks',[]).append(out)
     if 'note' in v:
         a=v['note'];check(isinstance(a,list) and len(a)==3 and type(a[0])==int and 1<=a[0]<=len(units),'note index '+key)
         j,title,text=a;chinese(text,key);check(isinstance(title,str) and title.strip(),'empty note title')

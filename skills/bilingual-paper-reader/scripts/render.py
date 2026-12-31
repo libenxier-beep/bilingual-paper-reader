@@ -5,8 +5,24 @@ import argparse,base64,json,re,sys,html,io
 from pathlib import Path
 def jpg(img):
     b=io.BytesIO()
-    img.convert('RGB').save(b,'JPEG',quality=89,optimize=True)
+    if img.mode!='RGB':img=img.convert('RGB')
+    img.save(b,'JPEG',quality=89,optimize=True)
     return 'data:image/jpeg;base64,'+base64.b64encode(b.getvalue()).decode('ascii')
+def scan_image(image):
+    # Compare encodings from the same PDF pixels. Keep a JPEG-only Pillow usable.
+    rgb=image.convert('RGB')
+    jpeg=jpg(rgb)
+    from PIL import features
+    if not features.check('webp'):
+        return jpeg
+    buf=io.BytesIO()
+    try:
+        rgb.save(buf,'WEBP',lossless=True,method=1)
+    except (KeyError,OSError,ValueError):
+        return jpeg
+    webp='data:image/webp;base64,'+base64.b64encode(buf.getvalue()).decode('ascii')
+    return webp if len(webp)<len(jpeg) else jpeg
+
 def check(x,msg):
     if not x:raise ValueError(msg)
 def fill(shell,content,dest,pdf=None,first=1,fix_first=False):
@@ -31,7 +47,7 @@ def fill(shell,content,dest,pdf=None,first=1,fix_first=False):
     if pdf:
         import pypdfium2 as pdfium
         doc=pdfium.PdfDocument(str(pdf))
-        data['pages']=[dict(label=str(i+first),src=jpg(page.render(scale=1.90).to_pil())) for i,page in enumerate(doc)]
+        data['pages']=[dict(label=str(i+first),src=scan_image(page.render(scale=1.90).to_pil())) for i,page in enumerate(doc)]
     def pg(r):
         if doc is not None and 'pg' in r:
             check(isinstance(r['pg'],int) and 1<=r['pg']<=len(doc),'bad page '+str(r.get('pg')))

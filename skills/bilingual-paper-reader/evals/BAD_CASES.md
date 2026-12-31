@@ -11,8 +11,11 @@
 | B05 | 把 30% 译成 3%，把 5 ms 译成 5 秒，把相关说成因果 | 只提示，结合上下文裁决。30 percent 与百分之30、5 ms 与 5 毫秒应视为可接受对应 | bad_cases / semantic_triage |
 | B06 | 遇无题注图就停止查找交接正文，或按文本排序把 b1000 放到 b101 之前 | 保留切口两侧的实际译文、夹图和空图注确认，沿用底稿顺序 | bad_cases / unlabelled_figures |
 | B07 | 脚注跨两处点译或与高亮、图表链接冲突 | 组装时定位并停止。相邻且不重叠允许通过 | bad_cases / footnote_intervals |
-| B08 | 无效层级、类型、表格缺少裁图或非文字旁注标题混入正文 | 在输入处说明具体块号 | bad_cases / bad_fields |
+| B08 | 无效层级、类型、表格既无裁图又无合格数据行或非文字旁注标题混入正文 | 在输入处说明具体块号 | bad_cases / bad_fields |
 | B09 | 交付文件已写出，浏览器检查失败却留下正式副本 | 只撤回本次创建的文件，允许重试，已有文件不能覆盖 | bad_cases / delivery_rollback，smoke / delivery |
+| B10 | 同页互换两个正文段后字数仍相符 | 用唯一开头提示倒序，查看原页裁决 | bad_cases / reversed_prose |
+| B11 | 切分后把第二处词标在第一处，或因扩展字符错位 | 核对整段次数、单元位置及浏览器实际标记 | bad_cases / repeated_mark 与 smoke |
+| B12 | 表格漏列或把 0.020 改成 0.02 | 仅接受等宽字符串表，核对每一格与页面，复杂表保留图 | bad_cases / native_table 与 smoke |
 
 ## 需要人或 Agent 判断的反例
 

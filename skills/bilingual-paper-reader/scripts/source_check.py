@@ -44,13 +44,16 @@ def missing(a,b):
     return ''
 
 def inspect(inv,layout,bib):
-    parts=defaultdict(list)
+    parts=defaultdict(list);prose=defaultdict(list)
     parts[1].extend([layout['title'],layout.get('authors','')])
-    for b in layout['blocks']:
+    for number,b in enumerate(layout['blocks'],1):
         pg=b['pg'];s=b.get('en','')
         if b.get('breakAt'):
             at=s.index(b['breakAt']);parts[pg+1].append(s[at:]);s=s[:at]
         parts[pg].append(s)
+        if b.get('kind','p')=='p' and not b.get('h'):
+            prose[pg].append((number,s))
+        for row in b.get('rows',[]):parts[pg].append(' '.join(row))
     for ref in bib['refs']:parts[ref['pg']].append(ref['text'])
     raw=pages(inv);out={}
     # Recurring running heads/feet are usually absent by design. Keep body repetitions.
@@ -79,6 +82,19 @@ def inspect(inv,layout,bib):
                             if len(run)>=4:gap=' '.join(run);break
                         else:run=[]
                 if gap:x[key]=gap
+        # A page can have perfect word coverage and still have reversed paragraphs.
+        # Compare only unique anchors in consecutive prose, and never reorder the PDF.
+        if len(prose[i])>1:
+            text=' '+' '.join(a)+' ';previous=None
+            for n,paragraph in prose[i]:
+                anchor=words(paragraph)[:8]
+                if len(anchor)<8:continue
+                phrase=' '+' '.join(anchor)+' '
+                if text.count(phrase)!=1:continue
+                pos=text.index(phrase)
+                if previous and previous[0]+1==n and pos<previous[1]:
+                    x['order_hint']=[f'b{n-1:03d}',f'b{n:03d}'];break
+                previous=n,pos
         if x:
             crops=[f'b{n:03d}' for n,b in enumerate(layout['blocks'],1) if b.get('crop') and b['pg']==i]
             if crops:x['check_with']=crops

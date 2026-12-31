@@ -389,15 +389,21 @@ figure{margin:26px 0 26px var(--gutter);max-width:100%;overflow-wrap:anywhere}
 figcaption{margin-top:10px;font:400 calc(var(--size) * .92)/1.55 var(--book)}
 figure .caption{display:block;font-size:calc(var(--size)*.92)}
 [data-mode=focus] figure .caption{display:none}
-.scrolltable{overflow-x:auto;max-width:100%}
+.scrolltable{overflow-x:auto;max-width:100%;overscroll-behavior-x:contain}
+.scrolltable:focus-visible{outline:2px solid var(--action);outline-offset:2px}
+.scrolltable th{white-space:normal}
+.table-original{font:500 var(--label)/1.5 var(--ui);padding:8px 0;color:var(--action);text-decoration:underline;text-underline-offset:3px}
+.table-original img[hidden]{display:none}
 .scrolltable table{border-collapse:collapse;font:400 calc(var(--size)*.91)/1.5 var(--book)}
 .scrolltable td,.scrolltable th{padding:.5em 1em;text-align:left;border-bottom:1px solid var(--line);min-width:7em;vertical-align:top}
 .scrolltable th{font-weight:650;background:var(--secondary)}
-#bigfig{width:min(94vw,1300px)}
-#bigfig img{display:block;min-width:100%;cursor:zoom-in}
-#bigfig img.fit{width:100%}
-#bigfig img:not(.fit){min-width:150%;cursor:zoom-out}
-#bigfig .dialoghead{left:0}
+#bigfig{width:min(94vw,1300px);overflow:hidden}
+#bigfig .image-pan{overflow:auto;max-height:calc(92dvh - 76px - var(--safe) - var(--bottom));overscroll-behavior:contain}
+#bigfig .image-pan button{display:block;width:max-content;min-width:100%}
+#bigfig .image-pan button:has(.fit){width:100%}
+#bigfig img{display:block;max-width:none;margin:auto;cursor:zoom-out}
+#bigfig img.fit{width:100%;cursor:zoom-in}
+#figsize{padding:0 12px;font-weight:550;background:var(--secondary);white-space:nowrap}
 .starter{max-width:860px;padding-bottom:68px}
 .starter .quick{padding:24px 0;display:grid;grid-template-columns:100px 1fr;gap:12px;border-bottom:1px solid var(--line);line-height:1.8}
 .starter h3{font:600 21px/1.5 var(--ui);margin-top:32px}
@@ -456,7 +462,7 @@ figure .caption{display:block;font-size:calc(var(--size)*.92)}
 <div><button id="reset">恢复默认排版</button><button id="start">从头读 ↑</button></div>
 </div></dialog>
 <dialog id="scan" aria-label="原刊影印"><div class="dialoghead"><div><button id="prev" aria-label="上一页"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round"><path d="m15 6-6 6 6 6"/></svg></button><strong id="sheet"></strong><button id="next" aria-label="下一页"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round"><path d="m9 6 6 6-6 6"/></svg></button></div><div><button id="zoom">放大</button><button type="button" class="close" aria-label="关闭"><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5l14 14M19 5 5 19"/></svg></button></div></div><div class="viewer" tabindex="0"></div></dialog>
-<dialog id="bigfig" aria-label="放大图片"><div class="dialoghead"><strong>原图</strong><button type="button" class="close" aria-label="关闭"><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5l14 14M19 5 5 19"/></svg></button></div><button style="display:block;width:100%" aria-label="切换图片缩放"><img class="fit" alt=""></button></dialog>
+<dialog id="bigfig" aria-label="放大图片"><div class="dialoghead"><strong>图表</strong><div><button type="button" id="figsize" aria-pressed="false">原尺寸</button><button type="button" class="close" aria-label="关闭"><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5l14 14M19 5 5 19"/></svg></button></div></div><div class="image-pan" tabindex="0" aria-label="图片，可滚动查看"><button aria-label="切换图片缩放"><img class="fit" alt=""></button></div></dialog>
 <div id="toast" role="status" hidden><span></span><button id="ret">返回</button><button id="dismiss" aria-label="关闭提示"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5l14 14M19 5 5 19"/></svg></button></div>
 <template id="prompt">第一阶段｜双语论文原文精读
 
@@ -660,11 +666,15 @@ for(const [idx,b] of doc.blocks.entries()){
   addMenu(id,1,b.no||'R',zh,en);
  }else if(b.src||b.rows){
   let fig='';
+  if(b.rows){
+   const row=(cells,head)=>'<tr>'+cells.map(v=>head?'<th scope="col">'+safe(v)+'</th>':'<td>'+safe(v)+'</td>').join('')+'</tr>';
+   fig='<div class="scrolltable" tabindex="0" role="region" aria-label="表格，可横向滚动"><table aria-label="'+safe(b.alt||b.en||'表格')+'"><thead>'+row(b.rows[0],true)+'</thead><tbody>'+b.rows.slice(1).map(c=>row(c,false)).join('')+'</tbody></table></div>';
+   if(!b.src&&hasScan)fig+='<button class="table-original" data-pg="'+pg+'">查看原页</button>';
+  }
   if(b.src){
    if(!validImg(b.src))throw new Error('图像不是内嵌图片');
-   fig='<button class="magnify" aria-label="放大图片"><img alt="'+safe(b.alt||b.en)+'" src="'+safe(b.src)+'"></button>';
-  }else{
-   fig='<div class="scrolltable" tabindex="0"><table>'+b.rows.map((row,i)=>{const cell=i?'td':'th';return '<tr>'+row.map(v=>'<'+cell+'>'+safe(v)+'</'+cell+'>').join('')+'</tr>'}).join('')+'</table></div>';
+   const img='<img '+(b.rows?'hidden ':'')+'alt="'+safe(b.alt||b.en)+'" src="'+safe(b.src)+'">';
+   fig+=b.rows?'<button class="magnify table-original">查看原表'+img+'</button>':'<button class="magnify" aria-label="放大图片">'+img+'</button>';
   }
   const legend=b.legend?.length?'<details class="legend-zh"><summary>图内文字对照</summary>'+b.legend.map(line=>'<p>'+safe(line)+'</p>').join('')+'</details>':'';
   bodyParts.push('<figure tabindex="-1" id="'+idOf(b.id||idx)+'" data-pgnum="'+pg+'">'+fig+'<figcaption lang="en">'+safe(b.en)+'</figcaption>'+(b.zh?'<p class="zh caption">'+safe(b.zh)+'</p>':'')+legend+'</figure>');
@@ -948,7 +958,13 @@ paper.addEventListener('click',e=>{
  if(pic){
   const dlg=$('bigfig'),img=dlg.querySelector('img');
   img.className='fit';img.src=pic.querySelector('img').src;img.alt=pic.querySelector('img').alt;
-  img.parentElement.onclick=()=>img.classList.toggle('fit');dlg.showModal();return;
+  const pan=dlg.querySelector('.image-pan'),size=$('figsize');
+  const resize=fit=>{
+   img.classList.toggle('fit',fit);size.textContent=fit?'原尺寸':'适宽';
+   size.setAttribute('aria-pressed',String(!fit));pan.scrollTo(0,0);
+  };
+  size.onclick=img.parentElement.onclick=()=>resize(!img.classList.contains('fit'));
+  dlg.showModal();resize(true);return;
  }
  if(ref){
   e.preventDefault();clearTimeout(delay);

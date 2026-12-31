@@ -88,6 +88,11 @@ def inspect(files,full=False):
             if part=='front' and k=='front':values={q:v for q,v in row.items() if q!='audit'}
             elif not k.startswith('b'):raise ValueError('check source and bibliography against PDF')
             elif part=='legend':values=row['legend']
+            elif part=='cell':
+                rc=r.get('cell')
+                check(isinstance(rc,list) and len(rc)==2 and all(type(v) is int and v>0 for v in rc) and
+                      rc[0]<=len(row.get('rows',[])) and rc[1]<=len(row['rows'][rc[0]-1]),'bad table cell '+k)
+                values=row['rows'][rc[0]-1][rc[1]-1]
             elif part=='note':values=[u.get('note',{}) for u in row['units']]
             elif part in ('en','zh'):values=[u[part] for u in row['units']]
             else:raise ValueError('bad field '+part)

@@ -26,12 +26,20 @@ with tempfile.TemporaryDirectory() as tmp:
         ('Results are subject to further review.','结果尚待进一步审查。')]
     pdf=Canvas(str(root/'mini.pdf'));pdf.drawString(54,734,'A mock document for testing')
     for i,(s,z) in enumerate(fixture):pdf.drawString(54,693-i*26,s)
+    pdf.drawString(54,540,'Case     Value')
+    pdf.drawString(54,520,'A          0.020')
     pdf.showPage();pdf.save()
     runner('start','mini.pdf','job',cwd=root)
-    signals=pipe('route')['inspect']
+    route=pipe('route')
+    assert 'one lane' in route['next'] and not (w/'layout-hints.json').exists()
+    subprocess.run([sys.executable,'-B',str(scripts/'layout_hints.py'),'--pages','1'],cwd=w,check=True,capture_output=True)
+    hints=json.loads((w/'layout-hints.json').read_text(encoding='utf8'))['pages']
+    assert [p['pg'] for p in hints]==[1] and hints[0]['blocks'] and not (w/'layout.json').exists()
+    signals=route['inspect']
     assert 'scan_or_text' in signals and not any(k in signals for k in ('proof','system','experiment','identification'))
     write('layout.json',dict(title='A mock document for testing',blocks=[
-        dict(pg=1,en=s,**({'h':1} if i in [0,2] else {'kind':'p'})) for i,(s,z) in enumerate(fixture)]))
+        dict(pg=1,en=s,**({'h':1} if i in [0,2] else {'kind':'p'})) for i,(s,z) in enumerate(fixture)]+[
+        dict(pg=1,kind='table',id='tab1',alt='Case values',en='',rows=[['Case','Value'],['A','0.020']])]))
     write('bib.json',{'refs':[]});write('glossary.json',{'standard error':'标准误'})
     front=dict(intro_sources=[['b001'],['b003'],[{'id':'b005','quote':'further review'}]],zh='流程测试文档',intro=['这是一份程序生成的检查样本。','本例用来验证换一份文档时的布局与状态。','所有例句只用于测试。'])
     write('front.json',front)
@@ -63,6 +71,8 @@ with tempfile.TemporaryDirectory() as tmp:
     for lane in ['2','1','2','1','2']:
         packet=runner('next',lane)
         answers={r['id']:fixture[int(r['id'][1:])-1][1] for r in packet['rows']}
+        if 'b004' in answers:
+            answers['b004']=dict(zh=answers['b004'],marks=[['term','Are',{'nth':2}]])
         seen.extend(answers);runner('submit',lane,data=dict(ticket=packet['ticket'],answers=answers))
     assert seen==['b003','b001','b004','b002','b005']
     assert runner('check')['checked']==len(fixture)
@@ -71,23 +81,26 @@ with tempfile.TemporaryDirectory() as tmp:
     def evidence(*args):
         t=subprocess.check_output([sys.executable,'-B',str(scripts/'evidence.py'),*args],cwd=w,text=True)
         return [json.loads(line) for line in t.splitlines()]
-    assert len(evidence('--all'))==7
+    assert len(evidence('--all'))==8
+    assert evidence('--ids','b006')[-1]['rows'][1]==['A','0.020']
+    ui=json.loads((w/'candidate-ui.json').read_text())
+    assert ui['coverage']['tables'] and ui['content']['tableRows']==[2] and ui['coverage']['positions']
     assert evidence('--ids','front')[0]['context']==['b001','b003','b005']
     assert len(evidence('--ids','b001'))==2
     assert evidence('--seams')[0]['primary']==['b002','b003','b004']
-    allids=sorted(seen)+['front']
+    allids=sorted(seen)+['b006','front']
     assert set(evidence('--lane','1')[0]['primary']+evidence('--lane','2')[0]['primary'])==set(allids)
     d=dict(book=evidence('--all')[0]['book'],checked=allids,evidence='Fixture source',issues=[],limits='Synthetic test only')
     write('review-ok.json',d)
-    release=dict(html=h,unresolved=[],original='fixture',language='fixture',visual='fixture',figures='none',limits='mock')
+    release=dict(html=h,unresolved=[],original='fixture',language='fixture',visual='fixture',figures='one synthetic table, compared with the source and DOM',limits='mock')
     write('decision.json',release)
     pipe('deliver','TEST.html',fail='missing or stale review')
     write('no-version.json',{k:v for k,v in d.items() if k!='book'})
     invoke('check_review.py','no-version.json',fail='missing or different review draft')
-    write('review-gap.json',dict(d,checked=sorted(seen)))
+    write('review-gap.json',dict(d,checked=sorted(seen)+['b006']))
     result=subprocess.run([sys.executable,'-B',str(scripts/'check_review.py'),'review-gap.json'],cwd=w,text=True,capture_output=True)
     assert result.returncode==2 and json.loads(result.stdout)['missing']==['front']
-    assert invoke('check_review.py','review-ok.json')['reviewed']==6
+    assert invoke('check_review.py','review-ok.json')['reviewed']==7
     assert not evidence('--pending')[0]['primary']
     front['intro'][0]='修改后的首屏说明。';write('front.json',front)
     invoke('assemble.py')

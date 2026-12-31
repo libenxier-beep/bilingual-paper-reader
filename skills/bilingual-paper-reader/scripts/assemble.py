@@ -3,7 +3,7 @@ All paths relative to current job. No external calls, model-generated English or
 """
 import collections, re, sys
 from pathlib import Path
-from reader import check, chinese, fp, frozen, result, read, put, save, split, encode, sha
+from reader import check, chinese, fp, frozen, result, read, put, save, split, encode, sha, mark_ranges
 from spotcheck import flags
 from source_check import inspect as inspect_source
 
@@ -19,7 +19,7 @@ def page_units(b,us):
             check(t.count(u['breakAt'])==1,'ambiguous page break, check cuts')
     check(norm(' '.join(u['en'] for u in us))==norm(s),'paragraph mismatch')
 def link(u,dest):
-    s=u['en'];used=[(s.index(t),s.index(t)+len(t)) for _,t in u.get('marks',[])]
+    s=u['en'];used=list(mark_ranges(u))
     for z in re.finditer(r'\b(Fig(?:ure)?s?\.?|Tables?)\s+([A-Z]?\d+)',s):
         k=('fig' if z[1].startswith('F') else 'tab')+z[2]
         if k not in dest or s.count(z[0])!=1 or any(z.start()<j and i<z.end() for i,j in used):continue
@@ -28,7 +28,8 @@ def footnote(us,term,target,k):
     unit=next((u for u in us if term in u['en']),None)
     check(unit is not None,'footnote crosses a translation cut '+k)
     text=unit['en'];start=text.index(term);end=start+len(term)
-    used=[v for _,v in unit.get('marks',[])]+[v for v,_ in unit.get('links',[])]
+    check(all(end<=i or start>=j for i,j in mark_ranges(unit)),'footnote overlaps another span '+k)
+    used=[v for v,_ in unit.get('links',[])]
     for v in used:
         i=text.index(v)
         check(i+len(v)<=start or end<=i,'footnote overlaps another span '+k)
@@ -65,9 +66,10 @@ def main():
         names=read('byline.json')
         check(isinstance(names,list) and ' '.join(names)==data['authors'],'byline differs from source')
         data['byline']=names
-    dest={b['id'] for b in lay['blocks'] if b.get('crop')}
-    objects=read('objects.json') if dest else {}
-    check(set(objects)==dest,'confirm the text inside every crop in objects.json')
+    crops={b['id'] for b in lay['blocks'] if b.get('crop')}
+    dest=crops|{b['id'] for b in lay['blocks'] if b.get('rows')}
+    objects=read('objects.json') if crops or Path('objects.json').exists() else {}
+    check(crops<=set(objects)<=dest,'confirm the text inside every crop in objects.json')
     art_changes=read('legend_fixes.json') if Path('legend_fixes.json').exists() else {}
     for k,c in art_changes.items():
         check(k in objects and c['before']==fp(objects[k]) and c['why'].strip(),'stale or unexplained legend '+k)
@@ -104,9 +106,11 @@ def main():
         if b.get('h'):
             check(len(us)==1,'split heading '+k)
             out=dict(h=b['h'],no=b.get('no',''),en=en,zh=us[0]['zh'],pg=pg)
-        elif b.get('crop'):
+        elif b.get('crop') or b.get('rows'):
             check(len(us)<=1,'split caption '+k)
-            out=dict(id=b['id'],legend=objects[b['id']],crop=b['crop'],alt=b['alt'],pg=pg,en=en,zh=us[0]['zh'] if us else '')
+            out=dict(id=b['id'],legend=objects.get(b['id'],[]),alt=b['alt'],pg=pg,en=en,zh=us[0]['zh'] if us else '')
+            if b.get('crop'):out['crop']=b['crop']
+            if b.get('rows'):out['rows']=b['rows']
         else:
             check(us,'empty block '+k)
             for u in us:link(u,dest)
@@ -116,6 +120,7 @@ def main():
             out=dict(units=us,kind=kind,key=k)
         blocks.append(out)
         proof.append(dict(id=k,legend=out.get('legend'),pg=pg,kind=kind,answer=ans.get(k),units=us,alt=b.get('alt',''),crop=b.get('crop'),before=fp(ans.get(k))))
+        if 'rows' in out:proof[-1]['rows']=out['rows']
     refs=bib['refs']
     check(set(anchors)<={b.get('key') for b in blocks},'unknown footnote source')
     if refs:

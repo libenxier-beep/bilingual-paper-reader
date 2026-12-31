@@ -35,6 +35,8 @@ A Codex skill that turns an English paper into a self-contained HTML reader with
 | 想重读一节 | 在原文精读、双语对照和沉浸阅读之间切换。浏览器允许本地存储时会记住阅读位置。 |
 | 长论文制作到一半中断 | 保留工作目录，让 Codex 从原目录继续，复用已提交的批次。 |
 
+[查看图表与双语阅读示例](skills/bilingual-paper-reader/README.md)。简单表格可以复制和查找，宽图可切换到「原尺寸」查看细节。
+
 ## 安装脚本做了什么
 
 [setup.sh](skills/bilingual-paper-reader/setup.sh) 在 Skill 内建立独立的 .venv，安装 PDF 和图像处理依赖，用 npm ci 安装锁定版本的 Playwright，最后运行环境检查。首次配置需要联网，无需全局安装 Python 包。已有 uv 时优先用它准备 Python 3.12。Linux 每次启动制作环境都需要能找到 CHROME_BIN。

@@ -17,7 +17,7 @@ def route():
                       ('symbol_or_number',r'[<>≥≤∧∨∀∃]|(?:\d+\s*%|\bp\s*=)')]:
         signals[key]=[n for n,t in enumerate(pages,1) if re.search(regex,t,re.I)]
     signals['scan_or_text']=[r['pdf'] for r in inv['manifest'] if set(r['flags'])&{'low_text','ambiguous_hyphen','replacement','glyph_check'}]
-    return {'source':inv['sha256'],'pages':len(pages),'inspect':signals,'next':'Inspect the actual objects; mark safe breaks in workflow.json. Includes reference pages.'}
+    return {'source':inv['sha256'],'pages':len(pages),'inspect':signals,'next':'Check flagged pages against the PDF. Default: one lane, no workflow.json. Optional: layout_hints.py --pages 2,5-8 for difficult pages. Declare safe handoffs only if splitting work.'}
 def states():
     if not Path('plan.json').is_file():
         return dict(next='plan',needs=[s for s in ['layout.json','bib.json','glossary.json'] if not Path(s).is_file()])

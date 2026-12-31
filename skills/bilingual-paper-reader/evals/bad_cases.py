@@ -73,6 +73,48 @@ class Cases(unittest.TestCase):
         jobs=[dict(lane=1,rows=[dict(id=keys[0])]),dict(lane=2,rows=[dict(id=keys[2]),dict(id=keys[-1])])]
         self.assertEqual(evidence.select({'jobs':jobs},index,'seams')[0],keys)
 
+    def test_repeated_mark_in_later_unit(self):
+        s='memory first. 𝑥 memory second; memory last.'
+        r=dict(id='b001',kind='p',en=s)
+        def mark(*marks):
+            return reader.split(r,dict(zh='首句',cuts=[['𝑥 memory','次句']],marks=list(marks)))
+        u=mark(['term','memory',{'nth':2}],['risk','memory',s.rindex('memory')])[1]
+        self.assertEqual(u['marks'][0],['term','memory',3])
+        self.assertEqual(list(reader.mark_ranges(u)),[(2,8),(17,23)])
+        for bad in (['term','memory'],['term','memory',{'nth':4}],['term','memory',-1],
+                    ['risk','first. 𝑥'],['term','memory',{'nth':True}]):
+            with self.assertRaises(ValueError):mark(bad)
+        with self.assertRaises(ValueError):mark(['term','memory',{'nth':2}],['risk','memory second'])
+        r['en']='𝑥 Table 1 and x, then x again'
+        u=reader.split(r,dict(zh='表格',marks=[['term','x',{'nth':2}]]))[0]
+        assemble.link(u,{'tab1'})
+        self.assertEqual(u['links'],[['Table 1','tab1']])
+        with self.assertRaises(ValueError):assemble.footnote([u],'x again','b009','b001')
+
+    def test_webp_fallback(self):
+        # No Pillow needed for ordinary static tests. Simulate an unavailable encoder.
+        from types import SimpleNamespace
+        import render
+        img=SimpleNamespace(convert=lambda mode:None)
+        with patch.dict(sys.modules,{'PIL':SimpleNamespace(features=SimpleNamespace(check=lambda f:False))}), \
+             patch.object(render,'jpg',return_value='jpeg'):
+            self.assertEqual(render.scan_image(img),'jpeg')
+
+    def test_native_table_shape(self):
+        b=dict(kind='table',alt='Amounts',rows=[['Item','Value'],['A','0.020']])
+        reader.validate_block(b,'tab1')
+        for bad in (dict(kind='figure'), dict(rows=[['A']]),dict(rows=[['A'],['B','C']]),dict(rows=[['A'],[0]])):
+            with self.assertRaises(ValueError):reader.validate_block(b|bad,'tab1')
+
+    def test_reversed_prose_hint(self):
+        a='The sample included participants from four different cities.'
+        b='Each participant answered the questions in a different order.'
+        inv=self.source(a+'\n'+b)
+        def report(x,y):
+            return source_check.inspect(inv,dict(title='',blocks=[dict(pg=1,en=t) for t in (x,y)]),dict(refs=[]))
+        self.assertFalse(report(a,b))
+        self.assertEqual(report(b,a)['1']['order_hint'],['b001','b002'])
+
     def test_footnote_intervals(self):
         for units,term in [([dict(en='two'),dict(en='words')],'two words'),
                            ([dict(en='abc def',marks=[['term','bc']])],'abc'),
