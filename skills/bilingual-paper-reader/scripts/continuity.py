@@ -17,12 +17,20 @@ def validate(workflow,rows,all_blocks):
         start=ids[at]
         require(clean(s['goal']) and clean(s['test']) and isinstance(s['needs'],list),'incomplete boundary decision')
         for d in s['needs']:
-            require(isinstance(d,dict) and set(d)=={'id','quote','meaning'},'bad evidence fields')
+            require(isinstance(d,dict) and set(d)-{'uses'}=={'id','quote','meaning'},'bad evidence fields')
+            uses=d.get('uses',[])
+            require(isinstance(uses,list) and all(isinstance(u,str) and u in ids for u in uses),
+                    'uses must list text block IDs at '+at)
             ref=d['id'];q=d['quote']
             require(ref in all_blocks and clean(q) and clean(d['meaning']),'missing basis '+at)
             block=all_blocks[ref];raw=block.get('en') or block.get('alt','')
             require(raw.count(q)==1,'ambiguous or missing source quote '+ref)
         index[at]=s
+    limits=list(index)[1:]+[None]
+    for card,stop in zip(index.values(),limits):
+        for d in card['needs']:
+            require(all(ids[card['at']]<=ids[u]<ids.get(stop,len(ids)) for u in d.get('uses',[])),
+                    'dependency use outside section '+card['at'])
     return index
 def compact(weights,k):
     # Minimize the largest lane while preserving reading order.

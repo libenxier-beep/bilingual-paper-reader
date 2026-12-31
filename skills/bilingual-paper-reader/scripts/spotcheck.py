@@ -1,4 +1,4 @@
-"""Advisory signals, never translation verdicts. Run locally, not once per worker."""
+"""Review cues, not translation verdicts. Explicit reference conflicts require a decision."""
 import argparse,re,json,unicodedata
 from collections import Counter
 from pathlib import Path
@@ -19,10 +19,44 @@ CUES=[
     ('certainty',r'\b(?:might|may|could|suggests?|suggesting|possibly|likely)\b',
      r'可能|可以|可望|可(?:用于|作为|使|降低|减少|提高|改善)|或[许将可能]|也许|推测|提示|似乎|倾向|认为|大概|有望|有助|表明'),
 ]
+# Compare explicit labels, never infer an equation from a bare "(3)".
+# Ambiguous lists, abbreviated ranges and missing labels stay advisory.
+_REF=re.compile(r'(?P<label>\b(?:fig(?:ure)?s?|tables?|eq(?:uation)?s?)\.?|图|表|公式|方程(?:式)?|(?<![模方式格])式)'
+                r'\s*\(?\s*(?P<num>[a-z]?\d+(?:\.\d+)*)(?P<sub>\s*\([a-z]\)|[a-z])?(?![A-Za-z0-9])',re.I)
+_LIST=re.compile(r'\)?\s*(?:[,、和及至到–—-]|and|to|through)\s*\(?[a-z]?\d',re.I)
+
+def references(text):
+    text=unicodedata.normalize('NFKC',text).lower()
+    hits=[];grouped=False
+    for m in _REF.finditer(text):
+        label=m['label']
+        if label.rstrip('.').endswith('s') or _LIST.match(text,m.end()):grouped=True
+        kind='fig' if label.startswith(('f','图')) else 'tab' if label.startswith(('t','表')) else 'eq'
+        hits.append((kind,m['num'],(m['sub'] or '').strip(' ()')))
+    return Counter(hits),grouped
+
+def reference_flag(en,zh):
+    a,src_group=references(en)
+    if not a:return
+    b,dst_group=references(zh)
+    if a==b:return
+    if src_group or dst_group or re.search(r'(?:图|表|式|方程)\s*[一二三四五六七八九十]',zh):return 'reference-check'
+    # Restrict the mandatory check to one-to-one, unambiguous mismatches.
+    left=list((a-b).elements());right=list((b-a).elements())
+    if left and len(left)==len(right):
+        if len(left)==1:
+            x,y=left[0],right[0]
+            if x[:2]==y[:2] and not (x[2] and y[2]):return 'reference-check'
+            return 'reference-conflict'
+        if Counter(x[1:] for x in left)==Counter(y[1:] for y in right):return 'reference-conflict'
+    return 'reference-check'
+
 def flags(row,terms):
     en,zh=row['en'],row['zh']
     result=[]
     if nums(en)!=nums(zh):result.append('number')
+    ref=reference_flag(en,zh)
+    if ref:result.append(ref)
     for k,src,dst in CUES:
         if re.search(src,en,re.I) and not re.search(dst,zh):result.append(k)
     if re.search(r'\b(?:associated with|correlat\w*)\b',en,re.I) and re.search('导致|引起|造成',zh):

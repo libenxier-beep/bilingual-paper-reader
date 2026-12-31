@@ -62,7 +62,7 @@ def verify():
     check(not ui['fail'] and d['unresolved']==[],'open defects')
     for k in ('original','language','figures','visual','limits'):
         check(isinstance(d[k],str) and d[k].strip(),'missing scope '+k)
-    verify_pass(m)
+    verify_pass(m,d.get('resolutions',{}))
     for rel,digest in d.get('evidence',{}).items():
         check(Path(rel).resolve().is_relative_to(Path.cwd()) and digest==sha(rel),'evidence changed '+rel)
     return b

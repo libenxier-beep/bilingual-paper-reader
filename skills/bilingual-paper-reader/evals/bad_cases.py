@@ -213,6 +213,78 @@ class Cases(unittest.TestCase):
         self.assertIn('term memory',spotcheck.flags(dict(en='memory',zh='回忆'),{'memory':'记忆'}))
         self.assertFalse(spotcheck.flags(dict(en='memory',zh='工作记忆'),{'memory':'记忆（见定义）'}))
 
+    def test_reference_pairs(self):
+        def refs(en,zh):
+            return [f for f in spotcheck.flags(dict(en=en,zh=zh),{}) if f.startswith('reference-')]
+        for en,zh in [('Fig. 2','图2'),('Eq. (4)','式（4）'),('Figure 2(b)','图 2b'),
+                      ('Table S2','表 S2'),('Figs. 2 and 3','见图2、图3'),('Tables 3–5','表3至5'),
+                      ('Fig. 2 and Table 1','表1和图2'),('Two flows (3)','两条流线（3）')]:
+            self.assertNotIn('reference-conflict',refs(en,zh),(en,zh))
+        for en,zh in [('Fig. 2','表2'),('Equation (3)','图3'),('Figure 2(b)','图2(a)'),
+                      ('Fig. 2 (b)','图 2（a）'),('Table 1 vs Fig. 2','图1和表2'),('Table S2','表 S3')]:
+            self.assertEqual(refs(en,zh),['reference-conflict'],(en,zh))
+        for en,zh in [('Figs. 2 and 3','图3和2'),('Table 3–5','表4至5'),('Eq. (2) and (3)','式（3）、（2）'),
+                      ('Fig. 2b','图2'),('Figure 2','图二'),('Fig. 2','见图二和表3')]:
+            self.assertEqual(refs(en,zh),['reference-check'],(en,zh))
+        for zh in ['见下文','见表二','见表 2 和图 3']:
+            self.assertEqual(refs('Table 2',zh),['reference-check'])
+
+    def test_dependency_follows_heading_and_explicit_use(self):
+        index={f'b{i:03d}':dict(kind='p',units=[{}]) for i in range(1,11)}
+        index['b005']['kind']='heading'
+        index['b006']=dict(kind='figure',units=[])
+        index['front']=dict(audit=dict(intro_sources=[['b001']]))
+        prev={'items':{k:reader.fp(v) for k,v in index.items()}}
+        index['b002']['units']=[dict(zh='新口径')]
+        need=dict(id='b002',uses=['b009'])
+        card=dict(at='b005',needs=[need])
+        m={'jobs':[dict(brief=card,rows=[dict(id=k) for k in ['b005','b007','b008','b009']]),
+                   dict(brief=dict(at='b010',needs=[]),rows=[dict(id='b010')])]}
+        self.assertEqual(check_review.pending(m,index,prev),['b001','b002','b003','b005','b007','b009'])
+        self.assertEqual(evidence.select(m,index,'ids',['b007'])[1],['b002'])
+        self.assertEqual(evidence.select(m,index,'ids',['b009'])[1],['b002'])
+        self.assertEqual(evidence.select(m,index,'ids',['b008'])[1],[])
+        cut={'jobs':[dict(lane=1,rows=[dict(id='b004')]),
+                     dict(m['jobs'][0],lane=2,brief=dict(card,test='核分母')),dict(m['jobs'][1],lane=2)]}
+        primary,ctx,_=evidence.select(cut,index,'seams')
+        self.assertEqual(primary,['b004','b005','b006','b007','b009'])
+        self.assertEqual(ctx,['b002'])
+        del need['uses']
+        index['b007']['kind']=index['b008']['kind']=index['b009']['kind']='heading'
+        self.assertNotIn('b010',check_review.dependencies(m,index)['b002'])
+        self.assertNotIn('b010',evidence.select(cut,index,'seams')[0])
+
+    def test_dependency_target_must_be_in_its_section(self):
+        import continuity
+        rows=[dict(id=k) for k in ('b001','b002','b003','b004')]
+        blocks={r['id']:dict(en='unit') for r in rows}
+        need=dict(id='b001',quote='unit',meaning='单位',uses=['b003'])
+        wf=dict(sections=[dict(at=k,goal='核对',test='分母',needs=[need] if k=='b002' else [])
+                          for k in ('b001','b002','b004')])
+        self.assertIn('b002',continuity.validate(wf,rows,blocks))
+        for wrong in [['b001'],['b004'],['b999'],'b003',[1]]:
+            need['uses']=wrong
+            with self.assertRaises(ValueError):continuity.validate(wf,rows,blocks)
+
+    def test_disposition_rechecks_exact_field(self):
+        items={'first.json#1':dict(id='b002',part='zh',old='访客'),
+               'ref:b003:1':None}
+        index={'b002':dict(units=[dict(en='visit',zh='访客')])}
+        a={'first.json#1':dict(action='fixed',why='按原文回改'),
+           'ref:b003:1':dict(action='keep',why='已对照原表核实')}
+        for bad in [{},dict(a,other={}),{**a,'first.json#1':dict(action='keep',why=' ')},
+                    {**a,'ref:b003:1':dict(action='fixed',why='仍冲突')},a]:
+            with self.assertRaises(ValueError):check_review.verify_resolutions(items,index,bad)
+        index['b002']['units'][0]['zh']='到访'
+        check_review.verify_resolutions(items,index,a)
+        check_review.verify_resolutions(items,index,{**a,'first.json#1':dict(action='keep',why='作者确认')})
+        check_review.verify_resolutions({},index,{})
+        items['first.json#1'].update(old='显著',new='不显著')
+        index['b002']['units'][0]['zh']='不显著'
+        check_review.verify_resolutions(items,index,a)
+        index['b002']['units'][0]['zh']='不显著，但差异显著'
+        with self.assertRaises(ValueError):check_review.verify_resolutions(items,index,a)
+
     def test_delivery_rollback_and_retry(self):
         f=Path('out.html')
         Path('candidate.html').write_bytes(b'sample')

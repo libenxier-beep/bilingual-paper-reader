@@ -41,6 +41,8 @@ jobs:
       - name: Check the published demo without page scans
         if: matrix.installer == 'uv'
         run: |
+          .venv/bin/python -B scripts/render.py assets/reader.html ../../docs/demo-data.json "$RUNNER_TEMP/demo.html"
+          cmp "$RUNNER_TEMP/demo.html" ../../docs/demo.html
           skill="$PWD"
           cd "$RUNNER_TEMP"
           node "$skill/scripts/browser.cjs" "$GITHUB_WORKSPACE/docs/demo.html"

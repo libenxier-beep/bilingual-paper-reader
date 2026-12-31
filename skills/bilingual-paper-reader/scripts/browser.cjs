@@ -34,7 +34,28 @@ for(const loc of process.argv.slice(2)){
  notes:q('aside').length,linked,duplicates:ids.length-new Set(ids).size,scans:q('.viewer img').length,expectScans,scanControls,imgs:imgs.map(x=>x.naturalWidth),tableRows:q('table').map(t=>t.rows.length),refs:q('.end li').length,headings:q('.toc-link').length};
  });
  const c=r.content;check(c.units===c.expect&&c.serial,'text order');check(!c.duplicates&&!c.linked.length,'broken anchors');check(c.marks===c.expectMarks,'mark count');check(c.imgs.every(n=>n>0),'empty image');
- for(const w of [1360,1024,881,840,640,520,390,375,320])await size('read',w);
+ // Sample the default reading view before changing preferences. Avoid font metrics and line wraps.
+ for(const w of [1360,1024,881,840,640,520,390,375,320]){
+  await size('read',w);
+  if(w!==1360&&w!==390)continue;
+  const design=await p.evaluate(()=>{
+   const style=s=>getComputedStyle(document.querySelector(s));
+   const en=style('.unit .en'),zh=style('.unit .zh'),bar=style('#bar'),wide=innerWidth===1360;
+   const unit=document.querySelector('.unit');
+   const share=unit.querySelector('.copy').offsetWidth/unit.offsetWidth;
+   return {
+    paper:style('body').backgroundColor==='rgb(250, 249, 245)'&&en.color==='rgb(34, 34, 34)',
+    mast:style('.mast').backgroundColor==='rgb(29, 29, 31)',
+    toolbar:bar.position==='sticky'&&bar.top==='0px'&&style('.tools').minHeight===(wide?'62px':'56px'),
+    type:en.fontSize==='19.5px'&&Math.abs(parseFloat(en.lineHeight)-35.1)<.05,
+    translation:zh.fontSize==='19.5px'&&Math.abs(parseFloat(zh.lineHeight)-19.5*(wide?1.92:1.87))<.05,
+    marks:style('mark.thesis').backgroundColor==='rgb(255, 235, 153)'&&style('mark.term').color!==style('mark.risk').color&&
+          style('mark.risk').textDecorationStyle==='dotted'&&style('mark.condition').textDecorationLine==='underline',
+    columns:wide?share>.60&&share<.70:share>.99
+   };
+  });
+  for(const [name,ok] of Object.entries(design))check(ok,'design '+w+' '+name);
+ }
  await fit(1360);await p.locator('.trans').first().click();check(await p.locator('.unit .zh:visible').count()===1,'open');
  for(const [m,n] of [['both',c.units],['focus',0],['read',1]]){
   await p.click('button[data-mode="'+m+'"]');check(await p.locator('.unit .zh:visible').count()===n,m);

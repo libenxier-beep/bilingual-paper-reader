@@ -16,15 +16,19 @@ def select(m,index,mode,ids=None,lane=None):
         selected.update(keys[firsts[lane-1]:firsts[lane]])
         if lane==1:selected.update(set(index)-set(keys))
     elif mode=='seams':
+        starts={j['brief']['at'] for j in m['jobs'] if j.get('brief')}
         for a,b in zip(m['jobs'],m['jobs'][1:]):
             if a['lane']==b['lane']:continue
             left=keys.index(a['rows'][-1]['id']);right=keys.index(b['rows'][0]['id'])
             selected.update(keys[left:right+1])
             for k in keys[right:]:
+                if k!=keys[right] and k in starts:break
                 selected.add(k)
-                if index[k]['kind']!='heading' and index[k]['units']:break
+                if index[k]['kind'] in ('p','info'):break
             card=b.get('brief',{})
-            if card:reasons[card['at']]=card['test']
+            if card:
+                reasons[card['at']]=card['test']
+                for need in card['needs']:selected.update(need.get('uses',[]))
     check(not (selected-set(index)),'unknown IDs')
     for k,consumers in dependencies(m,index).items():
         if consumers&selected:related.add(k)

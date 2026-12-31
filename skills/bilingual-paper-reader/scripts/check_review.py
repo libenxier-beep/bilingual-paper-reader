@@ -1,6 +1,7 @@
 """Check local review receipts. Keep the previous pass for narrowly scoped rechecks."""
 from pathlib import Path
 from collections import Counter
+from itertools import groupby
 from reader import read,dec,fp,check,encode,frozen,result,put,sha
 import sys,argparse
 
@@ -21,10 +22,18 @@ def dependencies(m,index):
     for group in index['front']['audit']['intro_sources']:
         for x in group:
             deps.setdefault(x if isinstance(x,str) else x['id'],set()).add('front')
-    for job in m['jobs']:
-        card=job.get('brief',{})
-        for need in card.get('needs',[]):
-            deps.setdefault(need['id'],set()).add(card['at'])
+    # Each brief may span several batches. Stop at the next brief, even if
+    # its predecessor contains only headings or uncaptioned figures.
+    for at,group in groupby(m['jobs'],key=lambda j:j.get('brief',{}).get('at')):
+        if not at:continue
+        jobs=list(group)
+        first=next((r['id'] for job in jobs for r in job.get('rows',[])
+                    if index[r['id']]['kind'] in ('p','info')),None)
+        for need in jobs[0]['brief']['needs']:
+            targets=deps.setdefault(need['id'],set())
+            targets.add(at)
+            if first:targets.add(first)
+            targets.update(need.get('uses',[]))
     return deps
 
 def pending(m,index,prev):
@@ -53,24 +62,71 @@ def previous(m):
           'review reports missing or changed; preserve originals and use new names, or recheck with --full')
     return prev
 
-def verify_pass(m):
+def registered(prev):
+    if 'findings' in prev:return dict(prev['findings'])
+    # Receipts written before decisions were tracked only stored the report hashes.
+    return {f'{path}#{i}':r for path,digest in prev.get('reports',{}).items()
+            if Path(path).resolve().is_relative_to(Path.cwd()) and Path(path).is_file() and sha(path)==digest
+            for i,r in enumerate(read(path)['issues'],1)}
+
+def required(findings,audit):
+    return {**findings,**{f'ref:{k}:{i}':None for k,i,flags in audit['review_flags']
+                         if 'reference-conflict' in flags}}
+
+def verify_pass(m,resolutions):
     prev=previous(m)
     a,index=current(m)
     check(prev and prev['book']==a['book'] and not pending(m,index,prev),
           'missing or stale review; run check_review.py --pending')
+    verify_resolutions(required(registered(prev),a),index,resolutions)
 
 def strings(v):
     if isinstance(v,str):yield v
     elif isinstance(v,(list,dict)):
         for w in (v.values() if isinstance(v,dict) else v):yield from strings(w)
 
+def issue_values(index,r):
+    k=r['id'];part=r['part'];row=index[k]
+    if part=='front' and k=='front':values={q:v for q,v in row.items() if q!='audit'}
+    elif not k.startswith('b'):raise ValueError('check source and bibliography against PDF')
+    elif part=='legend':values=row['legend']
+    elif part=='cell':
+        rc=r.get('cell')
+        check(isinstance(rc,list) and len(rc)==2 and all(type(v) is int and v>0 for v in rc) and
+              rc[0]<=len(row.get('rows',[])) and rc[1]<=len(row['rows'][rc[0]-1]),'bad table cell '+k)
+        values=row['rows'][rc[0]-1][rc[1]-1]
+    elif part=='note':values=[u.get('note',{}) for u in row['units']]
+    elif part in ('en','zh'):values=[u[part] for u in row['units']]
+    else:raise ValueError('bad field '+part)
+    return strings(values)
+
+def verify_resolutions(items,index,resolutions):
+    check(isinstance(resolutions,dict),'expected resolutions object')
+    check(items.keys()==resolutions.keys(),'missing or stale resolutions: '+', '.join(sorted(items.keys()^resolutions.keys())))
+    for key,r in items.items():
+        entry=resolutions[key]
+        check(isinstance(entry,dict) and entry.get('action') in ('fixed','keep') and
+              isinstance(entry.get('why'),str) and entry['why'].strip(),'explain resolution '+key)
+        if entry['action']=='keep':continue
+        check(r is not None,'reference still conflicts: '+key)
+        old,new=r['old'],r.get('new','')
+        # A valid expansion such as 显著 → 不显著 still contains the original.
+        values=issue_values(index,r)
+        if old!=new and old in new:values=(v.replace(new,'') for v in values)
+        check(all(old not in v for v in values),'old text still present: '+key)
+
 def inspect(files,full=False):
     m=frozen();result(m)
     audit,index=current(m)
     prev={} if full else previous(m)
     need=pending(m,index,prev)
-    if not files:return dict(book=audit['book'],pending=need)
-    counts=Counter();issues=[];flags=[]
+    findings=registered(prev)
+    if full and PASS.exists():
+        # Rebuilding coverage after losing a report must not discard open issues.
+        prior=read(PASS)
+        if prior.get('run')==m['run']:findings=registered(prior)
+    if not files:return dict(book=audit['book'],pending=need,requires_decision=sorted(required(findings,audit)))
+    counts=Counter();issues=0;flags=[]
     for path in files:
         d=read(path)
         check(d.get('book')==audit['book'],'missing or different review draft')
@@ -80,31 +136,27 @@ def inspect(files,full=False):
         for k in ids:
             check(k in index,'unknown block '+k)
             counts[k]+=1
+        rel=Path(path).resolve().relative_to(Path.cwd())
         for i,r in enumerate(d['issues']):
             k=r['id'];part=r['part'];old=r['old']
             check(k in ids,'out-of-scope correction '+k)
             check(all(isinstance(r.get(z),str) and r[z].strip() for z in ('old','new','why')),'incomplete correction')
-            row=index[k]
-            if part=='front' and k=='front':values={q:v for q,v in row.items() if q!='audit'}
-            elif not k.startswith('b'):raise ValueError('check source and bibliography against PDF')
-            elif part=='legend':values=row['legend']
-            elif part=='cell':
-                rc=r.get('cell')
-                check(isinstance(rc,list) and len(rc)==2 and all(type(v) is int and v>0 for v in rc) and
-                      rc[0]<=len(row.get('rows',[])) and rc[1]<=len(row['rows'][rc[0]-1]),'bad table cell '+k)
-                values=row['rows'][rc[0]-1][rc[1]-1]
-            elif part=='note':values=[u.get('note',{}) for u in row['units']]
-            elif part in ('en','zh'):values=[u[part] for u in row['units']]
-            else:raise ValueError('bad field '+part)
-            hits=sum(s.count(old) for s in strings(values))
+            values=list(issue_values(index,r))
+            hits=sum(v.count(old) for v in values)
+            if hits==1 and old in r['new'] and old!=r['new']:
+                check(not any(r['new'] in v for v in values),'suggested text already present: '+k)
             if hits!=1:flags.append([Path(path).name,i,k,part,hits])
-            issues.append(k)
+            key=f'{rel}#{i+1}'
+            check(key not in findings or findings[key]==r,'use a new report name for '+key)
+            findings[key]=r
+            issues+=1
     missing=[k for k in need if not counts[k]]
     overlap=[k for k in index if counts[k]>1]
     if not missing and not flags:
         put(PASS,dict(book=audit['book'],run=m['run'],items={k:fp(v) for k,v in index.items()},
-                      reports={**prev.get('reports',{}),**report_hashes(files)}))
-    return dict(book=audit['book'],blocks=len(index),reviewed=len(counts),missing=missing,overlap=overlap,issues=len(issues),check_manually=flags)
+                      findings=findings,reports={**prev.get('reports',{}),**report_hashes(files)}))
+    return dict(book=audit['book'],blocks=len(index),reviewed=len(counts),missing=missing,overlap=overlap,issues=issues,
+                check_manually=flags,requires_decision=sorted(required(findings,audit)))
 
 if __name__=='__main__':
     ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('reports',nargs='*')

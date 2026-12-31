@@ -19,6 +19,11 @@
 | B13 | 旧提示词和生产协议并存，照着过时示例填导言导致组装中断 | 查入口、失效引用和母版内嵌提示词，用现有校验器跑文档中的导言、表格与高亮示例 | bad_cases / document_routes、document_examples、invalid_intro_basis |
 | B14 | 无影印的演示页点击隐藏按钮超时，或有影印的页面漏图却跳过验收 | 从输入判断应有页数，再核对控件、实际图像和解码数。无影印时仍核正文、标题和交互 | CI / demo 与 smoke |
 | B15 | “当前、人才、可靠性、可观”掩盖漏译，直接禁用单字又误报“才能、可能、可以” | 固定英文，分别给出保留和丢失限定的中文。两边一起测 | bad_cases / scope_and_certainty_pairs |
+| B16 | 审校意见未处置或误填已改 | 逐条核对处置、原字段与复核版本，全量重核也保留已登记意见 | bad_cases / disposition 与 smoke |
+| B17 | 只复核下游标题，遗漏实际引用前提的段落 | 包含同段范围首个正文及显式使用处，排除其他范围 | bad_cases / dependency 与 smoke |
+| B18 | 编号相同却把图写成表，或把子图 b 写成 a | 明确冲突须复核，中文数字、合写与区间避免强拦 | bad_cases / reference_pairs 与 smoke |
+| B19 | 页面能操作，纸色、字号或分栏已偏离设计 | 在默认桌面和手机宽度检查计算样式 | browser / design |
+| B20 | 演示页面与当前母版或样例不一致 | 用同一生成器重建并逐字节比较 | CI / demo |
 
 ## 需要人或 Agent 判断的反例
 
@@ -34,6 +39,14 @@
 ## 对照样本
 
 改验收逻辑时，在独立仓库内用 `node scripts/browser.cjs ../../docs/demo.html` 验证公开示例（从技能目录执行，报告写入当前目录，可改在临时目录用绝对路径运行）。这份示例有两段双语正文，没有影印页和导言。手动反例可在临时副本中让无影印页的原页按钮可见，或在有影印的副本中移除图像但保留页数据。两者都应失败。
+
+独立仓的演示数据在 `docs/demo-data.json`。设计变更时复核效果，再同步演示页和相应断言。从技能目录核对演示页可执行以下命令。
+
+```sh
+demo_dir=$(mktemp -d)
+"$PY" -B scripts/render.py assets/reader.html ../../docs/demo-data.json "$demo_dir/demo.html"
+cmp "$demo_dir/demo.html" ../../docs/demo.html
+```
 
 改语义提示时，先对同一份已核译稿比较新旧提醒的编号和类别，回看新增和消失的原句。提醒数相同也要检查位置。图片压缩、脚本版本和整页文件哈希不作为正文是否改变的判据。
 

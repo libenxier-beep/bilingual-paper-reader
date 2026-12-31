@@ -1,0 +1,42 @@
+{
+  "id": "sample01",
+  "journal": "Reading Lab",
+  "issue": "原创演示 · 非研究结果",
+  "title": "What Counts as Reading?",
+  "zh": "怎样才算读过？",
+  "blocks": [
+    {
+      "h": 1,
+      "no": "00",
+      "en": "Abstract",
+      "zh": "摘要"
+    },
+    {
+      "units": [
+        {
+          "en": "A student can finish a summary in two minutes and still have no idea why the authors chose one comparison group over another.",
+          "zh": "学生两分钟就能读完摘要，却可能依然说不清作者为什么选了这个对照组，而没选另一个。",
+          "marks": [
+            [
+              "term",
+              "comparison group"
+            ]
+          ],
+          "note": {
+            "kind": "term",
+            "title": "作者拿谁跟谁比？",
+            "text": "假设要研究晨读的效果。拿晨读的学生和从不阅读的学生比，还是和晚上阅读的学生比？两种比较回答的问题不同。"
+          }
+        }
+      ]
+    },
+    {
+      "units": [
+        {
+          "en": "We propose a simple test. Close the paper and explain how a different choice might change the conclusion.",
+          "zh": "我们提出一个简单的检验方法。合上论文，解释一下换个选择可能会怎样改变结论。"
+        }
+      ]
+    }
+  ]
+}
