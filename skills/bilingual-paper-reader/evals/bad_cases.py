@@ -16,6 +16,18 @@ class Cases(unittest.TestCase):
         Path('primary.txt').write_text(''.join(f'[PAGE {i:02d}]\n{s}\n' for i,s in enumerate(texts,1)),encoding='utf8')
         return dict(pages=len(texts),manifest=[dict(text_hash=hashlib.sha256(s.encode()).hexdigest()) for s in texts])
 
+    def test_review_directory_alias(self):
+        # Windows may return a short TEMP path from getcwd and a long name from resolve.
+        root=Path.cwd()
+        report=root/'评审'/'one.json'
+        report.parent.mkdir()
+        report.write_text('{}',encoding='utf8')
+        alias=root/root.name/'..'
+        with patch.object(Path,'cwd',return_value=alias):
+            self.assertEqual(check_review.report_hashes([report]),{'评审/one.json':reader.sha(report)})
+            with self.assertRaises(ValueError):
+                check_review.report_hashes([Path(__file__).resolve()])
+
     def test_setup_reuse_and_browser_fallback(self):
         import setup
         ready=dict(ok=True,missing=[],errors=[])

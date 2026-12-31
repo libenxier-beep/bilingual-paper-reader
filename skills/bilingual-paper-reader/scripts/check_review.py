@@ -48,11 +48,13 @@ def pending(m,index,prev):
     return [k for k in index if k in todo]
 
 def report_hashes(files):
+    # Canonicalize both paths (Windows may supply an 8.3 TEMP directory).
+    root=Path.cwd().resolve()
     out={}
     for f in files:
         p=Path(f).resolve()
-        check(p.is_relative_to(Path.cwd()) and p.is_file() and p!=PASS.resolve(),'use a separate report inside the job')
-        out[str(p.relative_to(Path.cwd()))]=sha(p)
+        check(p.is_relative_to(root) and p.is_file() and p!=PASS.resolve(),'use a separate report inside the job')
+        out[p.relative_to(root).as_posix()]=sha(p)
     return out
 
 def previous(m):
@@ -66,7 +68,7 @@ def registered(prev):
     if 'findings' in prev:return dict(prev['findings'])
     # Receipts written before decisions were tracked only stored the report hashes.
     return {f'{path}#{i}':r for path,digest in prev.get('reports',{}).items()
-            if Path(path).resolve().is_relative_to(Path.cwd()) and Path(path).is_file() and sha(path)==digest
+            if Path(path).resolve().is_relative_to(Path.cwd().resolve()) and Path(path).is_file() and sha(path)==digest
             for i,r in enumerate(read(path)['issues'],1)}
 
 def required(findings,audit):
@@ -136,7 +138,7 @@ def inspect(files,full=False):
         for k in ids:
             check(k in index,'unknown block '+k)
             counts[k]+=1
-        rel=Path(path).resolve().relative_to(Path.cwd())
+        rel=Path(path).resolve().relative_to(Path.cwd().resolve()).as_posix()
         for i,r in enumerate(d['issues']):
             k=r['id'];part=r['part'];old=r['old']
             check(k in ids,'out-of-scope correction '+k)

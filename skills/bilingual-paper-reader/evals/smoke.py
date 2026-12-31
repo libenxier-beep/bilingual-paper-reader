@@ -103,7 +103,7 @@ with tempfile.TemporaryDirectory() as tmp:
     invoke('check_review.py','no-version.json',fail='missing or different review draft')
     write('review-gap.json',dict(d,checked=sorted(seen)+['b006']))
     result=subprocess.run([sys.executable,'-B',str(scripts/'check_review.py'),'review-gap.json'],cwd=w,encoding='utf8',capture_output=True)
-    assert result.returncode==2 and json.loads(result.stdout)['missing']==['front']
+    assert result.returncode==2 and json.loads(result.stdout)['missing']==['front'],(result.returncode,result.stderr,result.stdout)
     assert invoke('check_review.py','review-ok.json')['reviewed']==7
     assert not evidence('--pending')[0]['primary']
     front['intro'][0]='修改后的首屏说明。';write('front.json',front)

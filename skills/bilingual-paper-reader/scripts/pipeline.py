@@ -64,7 +64,7 @@ def verify():
         check(isinstance(d[k],str) and d[k].strip(),'missing scope '+k)
     verify_pass(m,d.get('resolutions',{}))
     for rel,digest in d.get('evidence',{}).items():
-        check(Path(rel).resolve().is_relative_to(Path.cwd()) and digest==sha(rel),'evidence changed '+rel)
+        check(Path(rel).resolve().is_relative_to(Path.cwd().resolve()) and digest==sha(rel),'evidence changed '+rel)
     return b
 def deliver(dest):
     b=verify();f=Path(dest)
