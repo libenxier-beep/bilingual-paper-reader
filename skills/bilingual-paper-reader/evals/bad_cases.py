@@ -1,7 +1,7 @@
 """Cheap regressions. Run directly with Python, no PDF packages, browser or model."""
 import hashlib,json,os,re,sys,tempfile,unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'scripts'))
 import assemble,check_review,evidence,pipeline,reader,source_check,spotcheck
 
@@ -44,6 +44,21 @@ class Cases(unittest.TestCase):
             with patch.object(setup,'probe',return_value=dict(absent,needs_browser=False)):
                 self.assertFalse(setup.prepare()['ok'])
                 run.assert_not_called()
+
+    def test_doctor_rejects_browser_that_cannot_open_an_offline_page(self):
+        import doctor
+        browser=MagicMock()
+        browser.new_page.side_effect=RuntimeError('Browser.new_page: target closed')
+        with patch.dict(sys.modules,{'playwright.sync_api':MagicMock()}), \
+             patch.object(doctor.importlib,'import_module'),patch.object(doctor,'version',return_value='99'), \
+             patch.object(doctor,'launch',return_value=(browser,'chrome')):
+            report=doctor.inspect()
+        self.assertFalse(report['ok'])
+        self.assertIsNone(report['browser'])
+        self.assertFalse(report['needs_browser'])
+        self.assertIn('Browser.new_page: target closed',report['errors'])
+        browser.new_page.assert_called_once_with(offline=True)
+        browser.close.assert_called_once_with()
 
     def test_setup_explicit_browser_and_windows_paths(self):
         import doctor

@@ -1,4 +1,4 @@
-"""Check this interpreter and launch a disposable browser. Never install anything."""
+"""Check this interpreter and open a disposable offline page. Never install anything."""
 import argparse
 import importlib
 from importlib.metadata import version
@@ -77,8 +77,12 @@ def inspect(smoke=False):
         from playwright.sync_api import sync_playwright
         try:
             with sync_playwright() as pw:
-                browser, result["browser"] = launch(pw)
-                browser.close()
+                browser, name = launch(pw)
+                try:
+                    browser.new_page(offline=True).close()
+                finally:
+                    browser.close()
+                result["browser"] = name
         except Exception as exc:
             result["needs_browser"] = isinstance(exc, FileNotFoundError) and not os.getenv("CHROME_BIN")
             errors.append(str(exc)[:900])
