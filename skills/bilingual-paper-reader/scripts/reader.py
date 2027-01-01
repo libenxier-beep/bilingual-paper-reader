@@ -27,9 +27,14 @@ def dec(s):return json.loads(s.removeprefix('\ufeff'),object_pairs_hook=unique)
 def read(f):return dec(Path(f).read_text(encoding='utf8'))
 def save(f,txt):
     f=Path(f)
-    with tempfile.NamedTemporaryFile('w',dir=f.parent,encoding='utf8',newline='\n',delete=False) as t:
-        t.write(txt);t.flush();os.fsync(t.fileno())
-    os.replace(t.name,f)
+    t=tempfile.NamedTemporaryFile('w',dir=f.parent,encoding='utf8',newline='\n',delete=False)
+    try:
+        with t:
+            t.write(txt);t.flush();os.fsync(t.fileno())
+        os.replace(t.name,f)
+    except BaseException:
+        Path(t.name).unlink(missing_ok=True)
+        raise
 def put(f,v):save(f,encode(v)+'\n')
 def start(source,work):
     import shutil

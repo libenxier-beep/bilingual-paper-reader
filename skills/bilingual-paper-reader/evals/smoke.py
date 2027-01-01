@@ -35,6 +35,31 @@ with tempfile.TemporaryDirectory() as tmp:
     subprocess.run([sys.executable,'-B',str(scripts/'layout_hints.py'),'--pages','1'],cwd=w,check=True,capture_output=True)
     hints=json.loads((w/'layout-hints.json').read_text(encoding='utf8'))['pages']
     assert [p['pg'] for p in hints]==[1] and hints[0]['blocks'] and not (w/'layout.json').exists()
+    # Preview is independent of text extraction and never promotes inferred crops.
+    from PIL import Image
+    preview_job=root/'preview job'
+    preview_job.mkdir()
+    pdf=Canvas(str(preview_job/'source.pdf'),pagesize=(180,120))
+    pdf.showPage();pdf.rect(20,60,60,40);pdf.showPage();pdf.save()
+    def preview_page():
+        return invoke('layout_hints.py','--pages','2','--preview',cwd=preview_job)
+    assert preview_page()['previews']==['previews/page-0002.png']
+    image=preview_job/'previews/page-0002.png'
+    assert not (image.parent/'page-0001.png').exists()
+    with Image.open(image) as im:
+        assert im.size==(360,240) and im.getpixel((40,90))!=(255,0,0)
+    layout=preview_job/'layout.json'
+    figure=dict(pg=2,id='fig1',crop=[20,20,80,60])
+    raw=dump(dict(blocks=[figure]))
+    layout.write_text(raw,encoding='utf8')
+    preview_page()
+    with Image.open(image) as im:
+        assert im.getpixel((40,90))==im.getpixel((120,119))==(255,0,0)
+        assert im.getpixel((100,90))==(255,255,255)
+    assert layout.read_text(encoding='utf8')==raw and not (preview_job/'layout-hints.json').exists()
+    figure['crop']=[20,20,800,60]
+    layout.write_text(dump(dict(blocks=[figure])),encoding='utf8')
+    invoke('layout_hints.py','--pages','2','--preview',cwd=preview_job,fail='fig1')
     signals=route['inspect']
     assert 'scan_or_text' in signals and not any(k in signals for k in ('proof','system','experiment','identification'))
     focus='本例列出待核问题，保留问句与不确定性。'
@@ -135,6 +160,9 @@ with tempfile.TemporaryDirectory() as tmp:
     write('review-ok.json',dict(d,limits='changed'))
     pipe('deliver','TEST.html',fail='reports missing or changed')
     write('review-ok.json',d)
+    receipt=(w/'candidate-ui.json').read_bytes()
+    pipe('deliver',str(root/'Candidate.html'),fail='reserved')
+    assert not (root/'Candidate.html').exists() and (w/'candidate-ui.json').read_bytes()==receipt
     delivered=pipe('deliver',str(root/'精读 TEST.html'))
     assert delivered['sha256']==h and (root/'精读 TEST.html').read_bytes()==(w/'candidate.html').read_bytes()
     assert json.loads((w/'精读 TEST-ui.json').read_text(encoding='utf8'))['coverage']['intro']
@@ -150,6 +178,10 @@ with tempfile.TemporaryDirectory() as tmp:
     decisions={'edit.json#1':dict(action='fixed',why='已改词')}
     write('decision.json',dict(release,html=h,resolutions=decisions))
     pipe('status',fail='old text still present')
+    decisions['edit.json#1']['replaced_with']='用“定理 1”作标签'
+    write('decision.json',dict(release,html=h,resolutions=decisions))
+    pipe('status',fail='already present in original')
+    del decisions['edit.json#1']['replaced_with']
     write('decision.json',dict(release,html=h,resolutions={'edit.json#1':dict(action='keep',why='标签吻合原词 label')}))
     assert pipe('status')['next']=='eligible for delivery'
 
@@ -173,6 +205,11 @@ with tempfile.TemporaryDirectory() as tmp:
     pipe('deliver','blocked.html',fail='ref:b002:1')
     assert not (w/'blocked.html').exists()
     assert revise(fixed,'delta2.json',wrong)==['edit.json#1']
+    write('decision.json',dict(release,html=pipe('build')['html'],resolutions=decisions))
+    assert pipe('status')['next']=='eligible for delivery'
+    alternate='证明中把“定理 1”用作标签（图2）。'
+    assert revise(alternate,'delta3.json',fixed)==['edit.json#1']
+    decisions['edit.json#1']['replaced_with']='用作标签'
     write('decision.json',dict(release,html=pipe('build')['html'],resolutions=decisions))
     assert pipe('status')['next']=='eligible for delivery'
     write('fresh.json',dict(d,book=evidence('--all')[0]['book']))

@@ -25,6 +25,15 @@ def scan_image(image):
 
 def check(x,msg):
     if not x:raise ValueError(msg)
+def crop_box(crop,size,scale):
+    """Convert top-left PDF points to the same pixel bounds for previews and final images."""
+    check(isinstance(crop,list) and len(crop)==4 and all(type(v) in (int,float) for v in crop),
+          'expected four numeric crop coordinates')
+    x,y,x2,y2=crop
+    w,h=size
+    check(0<=x<x2<=w+1 and 0<=y<y2<=h+1,'empty crop or bad coordinates')
+    return tuple(round(a*scale) for a in crop)
+
 def fill(shell,content,dest,pdf=None,first=1,fix_first=False):
     dest=Path(dest)
     for src in [shell,content,pdf]:
@@ -55,11 +64,9 @@ def fill(shell,content,dest,pdf=None,first=1,fix_first=False):
         pg(b)
         if 'crop' in b:
             check(doc is not None,'missing original PDF')
-            p=doc[b['pg']-1];x,y,x2,y2=b.pop('crop')
-            w,h=p.get_size()
-            check(0<=x<x2<=w+1 and 0<=y<y2<=h+1,'empty crop or bad coordinates')
-            scale=3;img=p.render(scale=scale).to_pil()
-            b['src']=jpg(img.crop(tuple(round(a*scale) for a in (x,y,x2,y2))))
+            p=doc[b['pg']-1];scale=3
+            box=crop_box(b.pop('crop'),p.get_size(),scale)
+            b['src']=jpg(p.render(scale=scale).to_pil().crop(box))
         for u in b.get('units',[]):
             pg(u)
             check(u['en'].strip() and u['zh'].strip(),'missing text')

@@ -49,6 +49,8 @@ def inspect(inv,layout,bib):
     for number,b in enumerate(layout['blocks'],1):
         pg=b['pg'];s=b.get('en','')
         if b.get('breakAt'):
+            if not isinstance(b['breakAt'],str) or s.count(b['breakAt'])!=1 or pg>=inv['pages']:
+                raise ValueError(f'invalid breakAt in b{number:03d} on PDF page {pg}')
             at=s.index(b['breakAt']);parts[pg+1].append(s[at:]);s=s[:at]
         parts[pg].append(s)
         if b.get('kind','p')=='p' and not b.get('h'):

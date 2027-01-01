@@ -68,6 +68,8 @@ def verify():
     return b
 def deliver(dest):
     b=verify();f=Path(dest)
+    # Browser reports use the stem in the job directory, even for external copies.
+    check(f.name.casefold()!='candidate.html','candidate.html is reserved for the build')
     check(f.suffix=='.html' and not f.exists(),'use a new HTML filename')
     owned=None
     try:

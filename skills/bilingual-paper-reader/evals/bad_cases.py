@@ -152,6 +152,13 @@ class Cases(unittest.TestCase):
         s='The precondition was not satisfied for any of the wet samples in our experiments.'
         self.assertIn('not',source_check.missing(source_check.words(s),source_check.words(s.replace(' not',''))))
 
+    def test_break_at_identifies_block(self):
+        inv=self.source('Title\nOne.\nTwo.', 'Two.')
+        for anchor in ('absent','Two'):
+            blocks=[dict(pg=1,en='One.'),dict(pg=1,en='Two. Two.',breakAt=anchor)]
+            with self.assertRaisesRegex(ValueError,r'breakAt.*b002.*1'):
+                source_check.inspect(inv,dict(title='Title',blocks=blocks),dict(refs=[]))
+
     def test_scan_needs_manual_review(self):
         x=source_check.inspect(self.source(''),dict(title='Title',blocks=[]),dict(refs=[]))
         self.assertIn('manual',x['1'])
@@ -410,6 +417,44 @@ class Cases(unittest.TestCase):
         check_review.verify_resolutions(items,index,a)
         index['b002']['units'][0]['zh']='不显著，但差异显著'
         with self.assertRaises(ValueError):check_review.verify_resolutions(items,index,a)
+
+    def test_alternative_revision_is_exact_and_scoped(self):
+        items={'r':dict(id='b001',part='zh',old='显著',new='不显著')}
+        alt='未达到显著性水平'
+        def verify(text,**fields):
+            index={'b001':dict(units=[dict(zh=v,en=alt) for v in text])}
+            check_review.verify_resolutions(items,index,{'r':dict(why='已核原文',**fields)})
+        verify(['差异并不显著'],action='fixed')
+        with self.assertRaises(ValueError):verify([alt],action='fixed')
+        verify(['差异'+alt],action='fixed',replaced_with=alt)
+        for bad in (None,42,'','  ','显著','缺少的片段'):
+            with self.assertRaises(ValueError):verify([alt],action='fixed',replaced_with=bad)
+        with self.assertRaises(ValueError):verify([alt+'，显著'],action='fixed',replaced_with=alt+'，显著')
+        for values in (['差异很小'],[alt,alt],[alt,'显著'],[alt+'，显著']):
+            with self.assertRaises(ValueError):verify(values,action='fixed',replaced_with=alt)
+        with self.assertRaises(ValueError):verify([alt],action='keep',replaced_with=alt)
+
+    def test_save_cleans_up_after_failure(self):
+        path=Path('draft.json')
+        reader.save(path,'before')
+        for op in ('fsync','replace'):
+            with patch.object(reader.os,op,side_effect=OSError('failed')):
+                with self.assertRaises(OSError):reader.save(path,'after')
+            self.assertEqual(path.read_text(encoding='utf8'),'before')
+            self.assertEqual(list(Path('.').iterdir()),[path])
+
+    def test_reserved_name_protects_build_report(self):
+        Path('candidate.html').write_bytes(b'sample')
+        Path('candidate-ui.json').write_bytes(b'original')
+        out=Path('elsewhere')
+        out.mkdir()
+        with patch.object(pipeline,'verify',return_value={'html':reader.sha('candidate.html')}), \
+             patch.object(pipeline,'browser') as browser:
+            for name in ['candidate.html','Candidate.html','CANDIDATE.html']:
+                with self.assertRaisesRegex(ValueError,'reserved'):pipeline.deliver(out/name)
+            browser.assert_not_called()
+        self.assertFalse(list(out.iterdir()))
+        self.assertEqual(Path('candidate-ui.json').read_bytes(),b'original')
 
     def test_delivery_rollback_and_retry(self):
         f=Path('out.html')

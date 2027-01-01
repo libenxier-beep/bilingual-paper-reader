@@ -80,7 +80,7 @@ def verify_pass(m,resolutions):
     a,index=current(m)
     check(prev and prev['book']==a['book'] and not pending(m,index,prev),
           'missing or stale review; run check_review.py --pending')
-    verify_resolutions(required(registered(prev),a),index,resolutions)
+    verify_resolutions(required(registered(prev),a),index,resolutions,prev.get('originals',{}))
 
 def strings(v):
     if isinstance(v,str):yield v
@@ -102,18 +102,26 @@ def issue_values(index,r):
     else:raise ValueError('bad field '+part)
     return strings(values)
 
-def verify_resolutions(items,index,resolutions):
+def verify_resolutions(items,index,resolutions,originals=None):
     check(isinstance(resolutions,dict),'expected resolutions object')
     check(items.keys()==resolutions.keys(),'missing or stale resolutions: '+', '.join(sorted(items.keys()^resolutions.keys())))
     for key,r in items.items():
         entry=resolutions[key]
         check(isinstance(entry,dict) and entry.get('action') in ('fixed','keep') and
               isinstance(entry.get('why'),str) and entry['why'].strip(),'explain resolution '+key)
-        if entry['action']=='keep':continue
+        if entry['action']=='keep':
+            check('replaced_with' not in entry,'keep cannot specify a replacement: '+key)
+            continue
         check(r is not None,'reference still conflicts: '+key)
         old,new=r['old'],r.get('new','')
         # A valid expansion such as 显著 → 不显著 still contains the original.
-        values=issue_values(index,r)
+        values=list(issue_values(index,r))
+        if 'replaced_with' in entry:
+            new=entry['replaced_with']
+            check(isinstance(new,str) and new.strip() and new.strip()!=old.strip() and new.count(old)<=1,
+                  'invalid replacement: '+key)
+            check(sum(v.count(new) for v in values)==1,'replacement missing or ambiguous: '+key)
+            check(new not in (originals or {}).get(key,''),'replacement already present in original: '+key)
         if old!=new and old in new:values=(v.replace(new,'') for v in values)
         check(all(old not in v for v in values),'old text still present: '+key)
 
@@ -128,10 +136,13 @@ def inspect(files,full=False):
     prev={} if full else previous(m)
     need=pending(m,index,prev)
     findings=registered(prev)
+    originals=prev.get('originals',{})
     if full and PASS.exists():
         # Rebuilding coverage after losing a report must not discard open issues.
         prior=read(PASS)
-        if prior.get('run')==m['run']:findings=registered(prior)
+        if prior.get('run')==m['run']:
+            findings=registered(prior)
+            originals=prior.get('originals',{})
     if not files:return dict(book=audit['book'],pending=need,requires_decision=sorted(required(findings,audit)))
     counts=Counter();issues=0;flags=[]
     for path in files:
@@ -155,13 +166,16 @@ def inspect(files,full=False):
             if hits!=1:flags.append([Path(path).name,i,k,part,hits])
             key=f'{rel}#{i+1}'
             check(key not in findings or findings[key]==r,'use a new report name for '+key)
+            # Keep the first matching text so a longer quote of unchanged wording cannot count as a fix.
+            if hits==1 and key not in findings:
+                originals[key]=next(v for v in values if old in v)
             findings[key]=r
             issues+=1
     missing=[k for k in need if not counts[k]]
     overlap=[k for k in index if counts[k]>1]
     if not missing and not flags:
         put(PASS,dict(book=audit['book'],run=m['run'],items={k:fp(v) for k,v in index.items()},
-                      reviewed_zh=translations(index),
+                      reviewed_zh=translations(index),originals=originals,
                       findings=findings,reports={**prev.get('reports',{}),**report_hashes(files)}))
     return dict(book=audit['book'],blocks=len(index),reviewed=len(counts),missing=missing,overlap=overlap,issues=issues,
                 check_manually=flags,requires_decision=sorted(required(findings,audit)))

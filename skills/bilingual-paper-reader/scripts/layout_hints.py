@@ -1,4 +1,4 @@
-"""Optional page-local hints. Run in a job directory and verify against source.pdf."""
+"""Optional layout hints or page previews. Run in a job directory and verify against source.pdf."""
 import argparse
 import json
 import math
@@ -241,24 +241,62 @@ def inspect(page, pg, in_refs):
     return result, in_refs
 
 
+def preview(page, pg, blocks):
+    from PIL import ImageDraw
+    from render import crop_box
+
+    size = page.get_size()
+    scale = min(2, 2400 / max(size))
+    bitmap = page.render(scale=scale)
+    try:
+        image = bitmap.to_pil().convert('RGB')
+    finally:
+        bitmap.close()
+    draw = ImageDraw.Draw(image)
+    for i, block in enumerate(blocks, 1):
+        if block.get('pg') != pg or 'crop' not in block:
+            continue
+        label = str(block.get('id') or f'b{i:03d}')
+        try:
+            x, y, right, bottom = crop_box(block['crop'], size, scale)
+        except ValueError as exc:
+            raise ValueError(f'page {pg}, {label}: {exc}') from exc
+        draw.rectangle((x, y, max(x, right-1), max(y, bottom-1)), outline='red', width=3)
+        draw.text((x+2, max(0, y-15)), label, fill='red', stroke_width=2, stroke_fill='white')
+    out = Path('previews') / f'page-{pg:04d}.png'
+    out.parent.mkdir(exist_ok=True)
+    image.save(out)
+    return out.as_posix()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--pages', help='PDF page numbers, e.g. 2,5-8 (default all)')
+    parser.add_argument('--preview', action='store_true',
+                        help='Export PNG pages with any layout.json crop boxes instead of extracting hints')
     args = parser.parse_args()
     doc = pdf.PdfDocument('source.pdf')
     try:
         selected = select(args.pages, len(doc))
-    except ValueError as error:
+        if args.preview:
+            from reader import read
+            blocks = read('layout.json')['blocks'] if Path('layout.json').is_file() else []
+            if not isinstance(blocks, list) or not all(isinstance(b, dict) for b in blocks):
+                raise ValueError('expected layout.json blocks to be a list of objects')
+            print(json.dumps(dict(previews=[preview(doc[pg-1], pg, blocks) for pg in selected])))
+            return
+        pages = []
+        previous, in_refs = 0, False
+        for pg in selected:
+            page = doc[pg-1]
+            result, in_refs = inspect(page, pg, in_refs and previous+1 == pg)
+            page.close()
+            previous = pg
+            pages.append(result)
+    except (ValueError, KeyError) as error:
         parser.error(str(error))
-    pages = []
-    previous, in_refs = 0, False
-    for pg in selected:
-        page = doc[pg-1]
-        result, in_refs = inspect(page, pg, in_refs and previous+1 == pg)
-        page.close()
-        previous = pg
-        pages.append(result)
-    doc.close()
+    finally:
+        doc.close()
     out = Path('layout-hints.json')
     hints = dict(note='Draft only. Verify source.pdf. PDF points from top left. '
                  'Line numbers are 1-based extraction fragments within each page. '
