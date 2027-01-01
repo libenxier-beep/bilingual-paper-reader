@@ -280,10 +280,20 @@ def main():
         selected = select(args.pages, len(doc))
         if args.preview:
             from reader import read
-            blocks = read('layout.json')['blocks'] if Path('layout.json').is_file() else []
+            layout = read('layout.json') if Path('layout.json').is_file() else {'blocks': []}
+            if not isinstance(layout, dict):
+                raise ValueError('expected layout.json to be an object')
+            blocks = layout.get('blocks')
             if not isinstance(blocks, list) or not all(isinstance(b, dict) for b in blocks):
                 raise ValueError('expected layout.json blocks to be a list of objects')
-            print(json.dumps(dict(previews=[preview(doc[pg-1], pg, blocks) for pg in selected])))
+            previews = []
+            for pg in selected:
+                page = doc[pg-1]
+                try:
+                    previews.append(preview(page, pg, blocks))
+                finally:
+                    page.close()
+            print(json.dumps(dict(previews=previews)))
             return
         pages = []
         previous, in_refs = 0, False

@@ -26,6 +26,11 @@
 | B20 | 演示页面与当前母版或样例不一致 | 用同一生成器重建并逐字节比较 | CI / demo |
 | B21 | 并发提交同一批导致覆盖，或跨系统续写损坏旧回执 | 两份不同答卷各提交两次，仅一次生效。能区分重放与冲突，续写不改变原字节 | bad_cases / concurrent_submit_and_resume |
 | B22 | 机器已有浏览器仍反复下载，或无法启动却继续交付 | 复用已验环境，缺失才补，显式路径错误需报错 | bad_cases / setup 与 CI 二次运行 |
+| B23 | 页图预览误画推测框、错页或覆盖底稿 | 只导出所选页，按正式 crop 标框，无底稿时输出原页 | smoke / preview_page |
+| B24 | 另写译文被误拦，或拼错修订字段却通过 | 允许唯一的新片段，拒绝未知字段、未改原句和其他位置残留的旧文 | bad_cases / alternative_revision_is_exact_and_scoped，smoke / delta3 |
+| B25 | 换目录交付同名文件破坏候选验收报告 | 拒绝 candidate.html 及大小写变体，保留原报告 | bad_cases / reserved_name_protects_build_report |
+| B26 | 同步或替换失败后留下临时稿 | 保留旧文件，清掉本次临时文件 | bad_cases / save_cleans_up_after_failure |
+| B27 | 跨页锚点缺失或重复时无法定位 | 指出 breakAt 所在的块号和 PDF 页码 | bad_cases / break_at_identifies_block |
 
 ## 需要人或 Agent 判断的反例
 
@@ -61,3 +66,4 @@ cmp "$demo_dir/demo.html" ../../docs/demo.html
 - 快速回归用 `"$PY" -B evals/bad_cases.py`，只用 Python 标准库。
 - 集成回归另需 reportlab 和浏览器依赖。执行 `"$PY" -B scripts/doctor.py --smoke` 及 `"$PY" -B evals/smoke.py`，用临时模拟论文。仅在维护时运行。
 - 只有更改触发边界时才在新会话按 trigger-prompts.csv 盲测。先发送 prompt，再对照 should_trigger 和 expected_evidence。格式通过不能作为真实触发证据。
+- read-08 至 read-13 覆盖离线精读、断点续做，以及只裁图、解释短语或制作摘要网页等相近请求。

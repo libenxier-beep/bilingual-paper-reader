@@ -425,6 +425,8 @@ class Cases(unittest.TestCase):
             index={'b001':dict(units=[dict(zh=v,en=alt) for v in text])}
             check_review.verify_resolutions(items,index,{'r':dict(why='已核原文',**fields)})
         verify(['差异并不显著'],action='fixed')
+        with self.assertRaisesRegex(ValueError,'replace_with'):
+            verify(['差异并不显著'],action='fixed',replace_with=alt)
         with self.assertRaises(ValueError):verify([alt],action='fixed')
         verify(['差异'+alt],action='fixed',replaced_with=alt)
         for bad in (None,42,'','  ','显著','缺少的片段'):

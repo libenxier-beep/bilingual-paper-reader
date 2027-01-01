@@ -109,6 +109,8 @@ def verify_resolutions(items,index,resolutions,originals=None):
         entry=resolutions[key]
         check(isinstance(entry,dict) and entry.get('action') in ('fixed','keep') and
               isinstance(entry.get('why'),str) and entry['why'].strip(),'explain resolution '+key)
+        unknown=set(entry)-{'action','why','replaced_with'}
+        check(not unknown,'unknown resolution fields for '+key+': '+', '.join(sorted(unknown)))
         if entry['action']=='keep':
             check('replaced_with' not in entry,'keep cannot specify a replacement: '+key)
             continue
