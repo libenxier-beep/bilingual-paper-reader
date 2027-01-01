@@ -71,6 +71,25 @@ class Cases(unittest.TestCase):
         self.assertIn(str(Path('local/Microsoft/Edge/Application/msedge.exe')),locations)
         self.assertIsNone(locations[-1])
 
+    def test_paper_focus_survives_resume_and_is_frozen(self):
+        Path('source.pdf').write_bytes(b'fixture')
+        self.source('One\nTwo')
+        reader.put('inventory.json',dict(sha256=reader.sha('source.pdf'),pages=1))
+        reader.put('bib.json',dict(refs=[]))
+        reader.put('glossary.json',{})
+        layout=dict(blocks=[dict(pg=1,en=x) for x in ('One','Two')])
+        for bad in (' ',['wrong type']):
+            reader.put('layout.json',dict(layout,translation_focus=bad))
+            with self.assertRaisesRegex(ValueError,'translation_focus'):reader.plan(620,1,1)
+        focus='核对条件只限定哪一项。'
+        reader.put('layout.json',dict(layout,translation_focus=focus))
+        reader.plan(620,1,1)
+        first=reader.next_packet(reader.frozen(),1)
+        reader.submit(reader.frozen(),1,dict(ticket=first['ticket'],answers={'b001':'第一项'}))
+        self.assertEqual(reader.next_packet(reader.frozen(),1)['translation_focus'],focus)
+        reader.put('layout.json',layout)
+        with self.assertRaisesRegex(ValueError,'source or glossary changed'):reader.frozen()
+
     def test_concurrent_submit_and_resume(self):
         import subprocess
         from concurrent.futures import ThreadPoolExecutor
@@ -83,6 +102,7 @@ class Cases(unittest.TestCase):
         reader.plan(620,1,1)
         plan=reader.frozen()
         first,second=plan['jobs']
+        self.assertNotIn('translation_focus',first)
         def send(zh):
             payload=dict(ticket=first['ticket'],answers={'b001':zh})
             p=subprocess.run([sys.executable,'-B',reader.__file__,'submit','1'],
@@ -219,6 +239,19 @@ class Cases(unittest.TestCase):
         self.assertEqual(ctx,['b002'])
         self.assertEqual(one,['b001','front','source','refs'])
         self.assertEqual(two,['b002'])
+
+    def test_revision_compares_actual_units_and_legacy_excerpts(self):
+        row=dict(units=[dict(en='It may help.',zh='这可能有帮助。'),dict(en='It may not.',zh='也可能没用。')])
+        old=dict(units=[dict(en='It may help. It may not.',zh='这一定有帮助。')])
+        index={'b001':row,'b002':row,'front':{'zh':'导言'},'source':[]}
+        issue=dict(id='b001',part='zh',old='一定',new='或许',why='第二句明确保留相反可能。')
+        prev=dict(items={'b001':reader.fp(old),'b002':reader.fp(row)},findings={'first#1':issue})
+        legacy=evidence.changes(index,prev)
+        self.assertEqual(legacy,{'b001':dict(prior_issues=[dict(key='first#1',old='一定',why=issue['why'])])})
+        prev['reviewed_zh']=check_review.translations({'b001':old,'b002':row})
+        self.assertEqual(evidence.changes(index,prev)['b001']['previous_zh'],['这一定有帮助。'])
+        prev['reviewed_zh']=check_review.translations(index)
+        self.assertEqual(evidence.changes(index,prev),{})
 
     def test_delta_includes_dependencies_but_not_other_sections(self):
         old={f'b{i:03d}':i for i in range(1,9)}

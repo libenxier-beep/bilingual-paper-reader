@@ -29,8 +29,8 @@ cd "$JOB"
 
 1. **核原件**。按[底稿协议](references/source.md)还原英文。分栏、图表或文献难辨时只取疑难页的版面提示。跑 `reader.py coverage`，逐页对照原文与图表，明确缺口。只有旧双语稿时索取原件。从零制作时排除旧译文、旧数据和历史成品。
 2. **判断哪里能换人**。单路直接进入下一步。需要换人时再读 [论证依赖与工单](references/workflow.md)。route 只提示物理版面，不按学科或主题派工。分批是为了恢复进度，分人要看前提能否独立传递。无独立边界就单路。分路前填写 workflow.json，运行 reader.py options 比较允许的分法。由主控按资源和交接成本选路。
-3. **依次提交**。单人执行 `reader.py plan`，用 `next 1` 和 `submit 1` 循环。多路按上一步相同参数执行 `reader.py plan --lanes N`。每路一个写入者，按 [译者协议](references/translation.md) 逐次 next 与 submit。宿主有权限才调子 Agent。context、工单、人员状态与真实预算留在宿主，不把所有文献交给每个译者。无独立执行条件时如实说明。
-4. **合并和语义复核**。主控按[组装前填写](references/source.md#组装前填写)准备导言及其原文依据、图内对照。各路完成后执行 `reader.py check` 和 `assemble.py`，按[校勘与交付](references/checks.md)复核原文、跨人切口与风险点。默认可自校，明确要求独立时交给未参与撰写者。改稿只复核受影响内容。交付前逐条处理审校意见和明确的图表、公式编号冲突。
+3. **理解全文，分批翻译**。新稿在规划前按[译者协议](references/translation.md)写好本文的翻译重点和词表。单人执行 `reader.py plan`，用 `next 1` 和 `submit 1` 循环。多路按上一步相同参数执行 `reader.py plan --lanes N`，每路一个写入者。宿主有权限才调子 Agent。人员状态与预算留在宿主，不把所有文献交给每个译者。无独立执行条件时如实说明。
+4. **合并和复核**。主控按[组装前填写](references/source.md#组装前填写)准备导言及依据、图内对照。各路完成后执行 `reader.py check` 和 `assemble.py`。按[校勘与交付](references/checks.md)先顺读中文，再双向核对原文和译文，查跨人切口与风险点。先定位问题，再选择性改稿，对照新旧译文复核受影响内容。默认可自校，明确要求独立时交给未参与撰写者。交付前逐条处理审校意见和明确的图表、公式编号冲突。
 5. **排版与交付**。按[构建与验收](references/checks.md#构建与验收)执行 `build`、手查和 `deliver`。脚本使用 `assets/reader.html`，无需手填。仅在改版或排查阅读效果时查[阅读设计](references/design.md)，不要把字体和影像编码送进上下文。
 
 默认只给读者「中文题名 · 原文精读.html」与简短实测结果、未验项。用户要求生产试验时另附制作记录。不要提供来源不明的结论、替读海报或虚构的检查结果。

@@ -71,6 +71,9 @@ def plan(budget,limit,lanes,preview=False):
     check(1<=lanes<=12 and 40<=budget<=5000 and 1<=limit<=100,'invalid sizing')
     inv=read('inventory.json'); lay=read('layout.json'); bib=read('bib.json');source=inputs()
     check(inv['sha256']==source['source.pdf'],'wrong PDF')
+    focus=lay.get('translation_focus','')
+    if 'translation_focus' in lay:
+        check(isinstance(focus,str) and focus.strip(),'expected a short translation_focus in layout.json')
     b=lay['blocks'];groups=[];sec='';sub='';seen=set();figids=set();todo=[]
     check(b,'empty paper')
     for idx,blk in enumerate(b):
@@ -121,6 +124,7 @@ def plan(budget,limit,lanes,preview=False):
         p['batch']=str(i+1).zfill(3);p['lane']=1+sum(i>=c for c in cuts[1:-1])
         p['over']=p['weight']>budget or len(p['rows'])>limit
         p['read_only']=[{'id':todo[k]['id'],'en':todo[k]['en']} for k in [ids.index(p['rows'][0]['id'])-1,ids.index(p['rows'][-1]['id'])+1] if 0<=k<len(todo)]
+        if focus:p['translation_focus']=focus
         card=starts.get(p['rows'][0]['id'],card)
         if card:p['brief']=card
         p['ticket']=fp([spec,p])[:16]

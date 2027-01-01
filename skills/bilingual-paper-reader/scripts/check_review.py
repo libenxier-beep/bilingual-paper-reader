@@ -117,6 +117,11 @@ def verify_resolutions(items,index,resolutions):
         if old!=new and old in new:values=(v.replace(new,'') for v in values)
         check(all(old not in v for v in values),'old text still present: '+key)
 
+def translations(index):
+    # Keep just the translated units for comparison across review rounds.
+    return {k:[u['zh'] for u in row['units']] for k,row in index.items()
+            if k.startswith('b') and row.get('units')}
+
 def inspect(files,full=False):
     m=frozen();result(m)
     audit,index=current(m)
@@ -156,6 +161,7 @@ def inspect(files,full=False):
     overlap=[k for k in index if counts[k]>1]
     if not missing and not flags:
         put(PASS,dict(book=audit['book'],run=m['run'],items={k:fp(v) for k,v in index.items()},
+                      reviewed_zh=translations(index),
                       findings=findings,reports={**prev.get('reports',{}),**report_hashes(files)}))
     return dict(book=audit['book'],blocks=len(index),reviewed=len(counts),missing=missing,overlap=overlap,issues=issues,
                 check_manually=flags,requires_decision=sorted(required(findings,audit)))

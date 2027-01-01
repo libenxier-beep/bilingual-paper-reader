@@ -37,7 +37,8 @@ with tempfile.TemporaryDirectory() as tmp:
     assert [p['pg'] for p in hints]==[1] and hints[0]['blocks'] and not (w/'layout.json').exists()
     signals=route['inspect']
     assert 'scan_or_text' in signals and not any(k in signals for k in ('proof','system','experiment','identification'))
-    write('layout.json',dict(title='A mock document for testing',blocks=[
+    focus='本例列出待核问题，保留问句与不确定性。'
+    write('layout.json',dict(title='A mock document for testing',translation_focus=focus,blocks=[
         dict(pg=1,en=s,**({'h':1} if i in [0,2] else {'kind':'p'})) for i,(s,z) in enumerate(fixture)]+[
         dict(pg=1,kind='table',id='tab1',alt='Case values',en='',rows=[['Case','Value'],['A','0.020']])]))
     write('bib.json',{'refs':[]});write('glossary.json',{'standard error':'标准误'})
@@ -70,6 +71,7 @@ with tempfile.TemporaryDirectory() as tmp:
     seen=[]
     for lane in ['2','1','2','1','2']:
         packet=runner('next',lane)
+        assert packet['translation_focus']==focus
         answers={r['id']:fixture[int(r['id'][1:])-1][1] for r in packet['rows']}
         if 'b002' in answers:
             answers['b002']=dict(zh=answers['b002'],note=[1,'标签','这里只用定理编号作为标签。'])
@@ -86,6 +88,10 @@ with tempfile.TemporaryDirectory() as tmp:
         t=subprocess.check_output([sys.executable,'-B',str(scripts/'evidence.py'),*args],cwd=w,encoding='utf8')
         return [json.loads(line) for line in t.splitlines()]
     assert len(evidence('--all'))==8
+    zh=evidence('--all','--zh-only')
+    assert zh==[dict(id='b%03d'%i,zh=[z]) for i,(_,z) in enumerate(fixture,1)],zh
+    assert evidence('--zh-only','--ids','b002')==[zh[1]]
+    assert focus not in (w/'book.json').read_text(encoding='utf8')
     assert evidence('--ids','b006')[-1]['rows'][1]==['A','0.020']
     html=(w/'candidate.html').read_text(encoding='utf8')
     assert '<template id="prompt">' not in html and '复制 Prompt' not in html
@@ -148,19 +154,25 @@ with tempfile.TemporaryDirectory() as tmp:
     assert pipe('status')['next']=='eligible for delivery'
 
     before=next(r['before'] for r in map(json.loads,(w/'review.jsonl').read_text(encoding='utf8').splitlines()) if r['id']=='b002')
-    def revise(zh,report):
+    def revise(zh,report,previous):
         write('corrections.json',dict(b002=dict(before=before,after=zh,why='核对标签和图号')))
         invoke('assemble.py')
-        todo=evidence('--pending')[0]
+        todo,*rows=evidence('--pending')
         assert todo['primary']==['b001','b002','b003','b004'],todo
+        changed=next(r for r in rows if r['id']=='b002')
+        assert changed['previous_zh']==[previous] and changed['units'][0]['zh']==zh
+        assert all('previous_zh' not in r for r in rows if r is not changed)
+        assert changed['prior_issues'][0]==dict(key='edit.json#1',old='作标签',why='检查该处用词')
+        assert evidence('--pending','--zh-only')[1]==dict(id='b002',zh=[zh])
         write(report,dict(d,book=todo['book'],checked=todo['primary']))
         return invoke('check_review.py',report)['requires_decision']
     fixed=fixture[1][1].replace('作标签','作为标记')
-    assert revise(fixed.replace('图2','表2'),'delta1.json')==['edit.json#1','ref:b002:1']
+    wrong=fixed.replace('图2','表2')
+    assert revise(wrong,'delta1.json',fixture[1][1])==['edit.json#1','ref:b002:1']
     write('decision.json',dict(release,html=pipe('build')['html'],resolutions=decisions))
     pipe('deliver','blocked.html',fail='ref:b002:1')
     assert not (w/'blocked.html').exists()
-    assert revise(fixed,'delta2.json')==['edit.json#1']
+    assert revise(fixed,'delta2.json',wrong)==['edit.json#1']
     write('decision.json',dict(release,html=pipe('build')['html'],resolutions=decisions))
     assert pipe('status')['next']=='eligible for delivery'
     write('fresh.json',dict(d,book=evidence('--all')[0]['book']))
