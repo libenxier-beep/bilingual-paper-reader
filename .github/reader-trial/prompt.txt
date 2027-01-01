@@ -1,0 +1,1 @@
+请从 https://github.com/libenxier-beep/bilingual-paper-reader 安装或复用 skills/bilingual-paper-reader，按 SKILL.md 自动检查环境，缺什么就补什么，然后把附件 PDF 做成可离线阅读的英中双语精读 HTML，保留原文、图表和原页，验收通过后交付。

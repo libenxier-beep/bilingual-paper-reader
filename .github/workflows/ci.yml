@@ -1,62 +1,25 @@
-name: Reader CI
-on: [push, pull_request, workflow_dispatch]
+name: Isolated Windows reader trial
+on:
+  push:
+    branches: [test/reader-windows-clean-20270101]
 permissions:
   contents: read
 jobs:
-  reader:
+  trial:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {os: ubuntu-latest, installer: uv}
-          - {os: ubuntu-latest, installer: pip}
-          - {os: windows-latest, installer: pip}
-          - {os: macos-latest, installer: uv}
-    runs-on: ${{ matrix.os }}
-    env:
-      USE_UV: ${{ matrix.installer == 'uv' && '1' || '0' }}
-    timeout-minutes: 12
-    defaults:
-      run:
-        working-directory: skills/bilingual-paper-reader
+        kind: [container, isolated-path]
+    runs-on: windows-2025
+    timeout-minutes: 16
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
-      - name: Prepare uv
-        if: matrix.installer == 'uv'
-        run: python -m pip install uv
-      - name: Install, then verify offline reuse
-        shell: python
-        run: |
-          import json, os, subprocess, sys
-          def prepare():
-              raw = subprocess.check_output([sys.executable, '-B', 'scripts/setup.py', '--test'])
-              result = json.loads(raw)
-              print(result)
-              assert result['ok']
-              return result['python']
-          python = prepare()
-          os.environ.update(PIP_NO_INDEX='1', UV_OFFLINE='1')
-          assert prepare() == python
-          with open(os.environ['GITHUB_ENV'], 'a', encoding='utf8') as env:
-              print('READER_PY=' + python, file=env)
-      - name: Regression cases
-        shell: python
-        run: |
-          import os, subprocess
-          subprocess.check_call([os.environ['READER_PY'], '-B', 'evals/bad_cases.py', '-v'])
-      - name: Synthetic PDF to offline HTML
-        shell: python
-        run: |
-          import os, subprocess
-          subprocess.check_call([os.environ['READER_PY'], '-B', 'evals/smoke.py'])
-      - name: Rebuild and check the published demo without page scans
-        if: matrix.os == 'ubuntu-latest' && matrix.installer == 'uv'
-        run: |
-          "$READER_PY" -B scripts/render.py assets/reader.html ../../docs/demo-data.json "$RUNNER_TEMP/demo.html"
-          cmp "$RUNNER_TEMP/demo.html" ../../docs/demo.html
-          skill="$PWD"
-          cd "$RUNNER_TEMP"
-          "$READER_PY" -B "$skill/scripts/browser.py" "$GITHUB_WORKSPACE/docs/demo.html"
+          persist-credentials: false
+          sparse-checkout: .github/reader-trial
+          sparse-checkout-cone-mode: false
+      - name: Windows session
+        shell: powershell
+        env:
+          TRIAL_KIND: ${{ matrix.kind }}
+        run: .\.github\reader-trial\host.ps1
