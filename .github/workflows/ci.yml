@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        kind: [container]
+        kind: [container, isolated-path]
     runs-on: windows-2025
     timeout-minutes: 16
     steps:

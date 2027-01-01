@@ -89,7 +89,7 @@ $py = $setup.python
 if (!$setup.ok -or !(Test-Path -LiteralPath $py -PathType Leaf)) { throw 'Skill environment check failed' }
 
 @'
-import os, sys, subprocess, json, hashlib, re
+import os, sys, subprocess, json, hashlib
 from pathlib import Path
 from collections import Counter
 from playwright.sync_api import sync_playwright
@@ -192,8 +192,25 @@ for n,b in enumerate(blocks,1):
 assert by_id['b005']['rows']==rows
 assert by_id['b008']['units'][1]['zh']=='这些数字不足以证明读者对哪间阅览室有所偏好。'
 assert by_id['b009']['units'][0]['en'].endswith('No observations were collected from real readers.')
+# This approval is limited to the actual evidence inspected on the first run.
+reviewed_book='7bacb8d931cf4ca5e5818aeda569f47a634a7bd529c4af867223fd42dd973c40'
+reviewed_html='e8e0c7e00749714826367675c3220b95136ea20bd8db9223e9bd49a520fce4ac'
+checked=['b001','b002','b003','b004','b005','b006','b007','b008','b009','front','source']
+if ev_header['book']!=reviewed_book or ev_header['primary']!=checked:
+    raise RuntimeError('New evidence requires fresh review')
+dump('first.json',{
+ 'book':reviewed_book,'checked':checked,
+ 'evidence':'已对照 PDF 唯一一页与 evidence --all 的逐块原文、译文、旁注和导言依据。署名 Reading Lab，摘要区分到访人次与去重人数，同一人可重复来访。表格抽取顺序为列优先，HTML 按原表逐行恢复，North 12、8，South 9、6。图中 North 20、South 15 保留在原裁图，和两行各自合计一致。上述顺序差异与图内标签解释了 coverage 的 missing 和 extra，全部词项连同标点核对相符。结论保留不足以证明偏好及虚构示例的限定，未把假设例子当作真实观测。',
+ 'issues':[],
+ 'limits':'单人自校，限所附一页。原文没有文献、脚注或附录，未引入其他材料。'})
+execute('check_review','first.json')
+pending=json.loads(execute('check_review','--pending'))
+if pending['pending'] or pending['requires_decision']:
+    raise RuntimeError('Unresolved review items')
 execute('pipeline','build')
 build=read('build.json')
+if build['html']!=reviewed_html or build['book']!=reviewed_book:
+    raise RuntimeError('Candidate changed since visual inspection')
 ui=read('candidate-ui.json')
 assert not any(ui[k] for k in ('errors','warnings','network','fail'))
 assert ui['coverage']['decoded']==1 and ui['content']['tableRows']==[3] and len(ui['content']['imgs'])==2
@@ -216,6 +233,9 @@ with sync_playwright() as pw:
             for pic in page.locator('.magnify').all():
                 pic.click()
                 assert page.is_visible('#bigfig')
+                if width==1360:
+                    img_name='table.jpg' if 'table-original' in pic.get_attribute('class') else 'bars.jpg'
+                    page.locator('#bigfig img').screenshot(path=img_name,quality=92)
                 page.click('#figsize')
                 assert page.locator('#bigfig img').evaluate('async e=>{await e.decode();return e.offsetWidth===e.naturalWidth}')
                 page.click('#figsize')
@@ -223,11 +243,31 @@ with sync_playwright() as pw:
                 page.keyboard.press('Escape')
             page.click('#page')
             assert page.locator('.viewer img:visible').evaluate('async e=>{await e.decode();return e.naturalHeight>1400}')
+            if width==1360:
+                page.locator('.viewer img:visible').screenshot(path='page.jpg',quality=94)
             page.keyboard.press('Escape')
             page.close()
     finally:
         browser.close()
 print('UI',ui['coverage'],'widths',sorted({item['w'] for item in ui['stack']}))
 print('Screenshots',job/'desktop.jpg',job/'mobile.jpg')
+dump('decision.json',{
+ 'html':build['html'],
+ 'original':'对照唯一一页的题名、署名、三节标题和正文、表图题注及末尾斜体说明。英文按块拼合与底稿相同，图内标签另核。原页已在离线浏览器解码。',
+ 'language':'已自校导言、九个块和两条旁注。区分到访人次与人数，结论没有推断出偏好，保留数据为模拟且未采集真实读者观测的说明。',
+ 'figures':'原页与图表互核，北室 12+8=20、南室 9+6=15。分别核对表格三行、图内文字与双语题注，验证窄屏滚动至最右列、原表及条形图的原尺寸和适宽按钮。',
+ 'visual':'核查同一 HTML 摘要值的 Windows Chrome 1360 和 390 宽双语全页截图。刊头署名、标题、工具栏、英中对照、高亮和旁注清晰，宽屏分栏、窄屏可展开。另有九种视口宽度自动测试。',
+ 'evidence':{name:digest(name) for name in ['desktop.jpg','mobile.jpg','page.jpg','table.jpg','bars.jpg','candidate-ui.json']},
+ 'limits':'仅 Windows Chrome 离线模拟视口，未测手机真机或其他浏览器。小屏可横向滑动表格，图中文字较小时可点开查看。原稿一页，无翻页场景。',
+ 'unresolved':[]})
+execute('pipeline','status')
+dest=root/(read('front.json')['zh']+' · 原文精读.html')
+execute('pipeline','deliver',dest)
+final=read(dest.stem+'-ui.json')
+if any(final[k] for k in ('network','warnings','errors','fail')) or not (digest(dest)==final['sha256']==reviewed_html):
+    raise RuntimeError('Final copy verification failed')
+assert digest(pdf)==source_hash
+print('DELIVERED',dest,dest.stat().st_size,'bytes',digest(dest))
+print('FINAL UI',final['coverage'],'resumeDelta',final['resumeDelta'],'network',final['network'],'fail',final['fail'])
 '@ | & $py -B - $root $sk $job $pdf $sourceHash
 if ($LASTEXITCODE -ne 0) { throw "Publication failed ($LASTEXITCODE)" }
