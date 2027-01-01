@@ -160,9 +160,19 @@ def inspect(browser, path):
         for width in (1360, 840, 390, 320):
             size("large", width)
         click("#layout")
+        click("#allZh")
+        if c["notes"]:
+            click("#notes")
+        click("#light")
         click("#reset")
+        check(not page.is_checked("#allZh") and find(".trans").first.is_enabled(), "reset translation mode")
+        check(page.is_checked("#notes"), "reset notes")
+        check(page.is_checked("#light") and page.inner_text("#font") == "19.5px"
+              and find('[data-lh="1.8"]').get_attribute("aria-pressed") == "true", "reset typography")
         escape()
         fit(1360)
+        check(translations.count() == 1 and find(".unit .zh").first.is_visible(), "reset keeps individual translation")
+        check(find("aside:visible").count() == c["notes"], "reset restores visible notes")
         click("#toc")
         link = find(".toc-link").nth(1 if c["headings"] > 1 else 0)
         dest = report["chapter"] = link.get_attribute("href")

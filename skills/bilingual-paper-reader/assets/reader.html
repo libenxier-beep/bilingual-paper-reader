@@ -838,7 +838,7 @@ $('less').onclick=()=>edit(()=>delta=sizes[Math.max(0,sizes.indexOf(delta)-1)]);
 all('[data-lh]').forEach(b=>b.onclick=()=>edit(()=>lh=Number(b.dataset.lh)));
 $('light').onchange=()=>edit(()=>light=$('light').checked);
 $('keep').onchange=save;
-$('reset').onclick=()=>edit(()=>{delta=0;lh=1.8;light=true});
+$('reset').onclick=()=>edit(()=>{delta=0;lh=1.8;light=true;mode='read';notesOn=true});
 function head(){
  if(prefs.open)prefs.close();
  $('toast').hidden=true;scrollTo(0,0);gauge();
