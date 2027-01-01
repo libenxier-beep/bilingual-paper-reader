@@ -71,6 +71,10 @@ with tempfile.TemporaryDirectory() as tmp:
     for lane in ['2','1','2','1','2']:
         packet=runner('next',lane)
         answers={r['id']:fixture[int(r['id'][1:])-1][1] for r in packet['rows']}
+        if 'b002' in answers:
+            answers['b002']=dict(zh=answers['b002'],note=[1,'标签','这里只用定理编号作为标签。'])
+        if 'b005' in answers:
+            answers['b005']=dict(zh=answers['b005'],note=[1,'结论的限制','这里仍需要进一步审查。'])
         if 'b004' in answers:
             answers['b004']=dict(zh=answers['b004'],marks=[['term','Are',{'nth':2}]])
         seen.extend(answers);runner('submit',lane,data=dict(ticket=packet['ticket'],answers=answers))
@@ -86,6 +90,7 @@ with tempfile.TemporaryDirectory() as tmp:
     html=(w/'candidate.html').read_text(encoding='utf8')
     assert '<template id="prompt">' not in html and '复制 Prompt' not in html
     ui=json.loads((w/'candidate-ui.json').read_text(encoding='utf8'))
+    assert ui['content']['notes']==2  # Nonadjacent paragraphs still alternate.
     assert ui['coverage']['tables'] and ui['content']['tableRows']==[2] and ui['coverage']['positions']
     assert ui['content']['scanControls'] and ui['coverage']['intro'] and ui['coverage']['turns']
     assert ui['content']['expectScans']==ui['content']['scans']==ui['coverage']['decoded']==1

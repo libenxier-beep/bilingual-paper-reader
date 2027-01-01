@@ -31,19 +31,65 @@ def inspect(browser, path):
         fit(width)
         layout = page.evaluate(r"""()=>{
   const overflow=document.documentElement.scrollWidth-innerWidth;
-  const boxes=[...document.querySelectorAll('h1,.cover p,.author,.imprint i,.modes,h2,.sub,aside,.en,.zh,figure,.toc-link,#bar .options')].filter(x=>x.offsetWidth>0&&x.getBoundingClientRect().right>innerWidth+1).map(x=>x.id||x.className||x.tagName);
+  const rect=x=>x.getBoundingClientRect();
+  const boxes=[...document.querySelectorAll('h1,.cover p,.author,.imprint i,.modes,h2,.sub,aside,.en,.zh,figure,.toc-link,#bar .options,#guide a,#intro dd,.trans')].filter(x=>x.offsetWidth>0&&(rect(x).left< -1||rect(x).right>innerWidth+1)).map(x=>x.id||x.className||x.tagName);
+  const guide=document.querySelector('#paper').hidden;
+  const centered=guide||[...document.querySelectorAll('.unit .en')].every(x=>x.offsetWidth&&Math.abs(rect(x).left+rect(x).right-innerWidth)<=2);
+  const stacked=innerWidth<1300||parseFloat(getComputedStyle(document.querySelector('.en')).fontSize)>21.5;
+  const notesFit=guide||[...document.querySelectorAll('.side')].every((x,i)=>{
+    const r=rect(x),body=rect(x.parentElement.querySelector('.copy'));
+    if(!r.width||r.bottom>rect(x.parentElement).bottom+1)return false;
+    if(stacked)return r.top>=body.bottom-1&&rect(x.querySelector('summary')).height>0;
+    return x.open&&(i%2?r.left>=body.right:r.right<=rect(x.parentElement.querySelector('.trans')).left);
+  });
   const mode=document.querySelector('.modes').getBoundingClientRect(),options=document.querySelector('.options').getBoundingClientRect();
-  return {w:innerWidth,overflow,boxes:boxes.slice(0,4),toolsOverlap:Math.round(Math.max(0,mode.right-options.left)),tableScroll:[...document.querySelectorAll('.scrolltable')].map(x=>x.scrollWidth-x.clientWidth)};
+  return {w:innerWidth,overflow,centered,notesFit,boxes:boxes.slice(0,4),toolsOverlap:Math.round(Math.max(0,mode.right-options.left)),tableScroll:[...document.querySelectorAll('.scrolltable')].map(x=>x.scrollWidth-x.clientWidth)};
 }""")
         report["stack"].append(dict(label=mode, **layout))
+        check(layout["centered"], f"{mode} {width} off-center text")
+        check(layout["notesFit"], f"{mode} {width} misplaced notes")
         check(not (layout["overflow"] or layout["toolsOverlap"] or layout["boxes"]),
               f"{mode} {width} overflow {layout['overflow']} overlap {layout['toolsOverlap']}")
 
     find, click, visible = page.locator, page.click, page.is_visible
     escape = lambda: page.keyboard.press("Escape")
+
+    def click_sticky(selector):
+        # Playwright's locator click can scroll before it clicks a sticky button.
+        hit = find(selector).bounding_box()
+        page.mouse.click(hit["x"] + hit["width"]/2, hit["y"] + hit["height"]/2)
+
     try:
         page.goto(path.resolve().as_uri(), wait_until="load")
         page.evaluate("()=>document.fonts.ready")
+        check(find(".modes button").all_text_contents() == ["导读", "精读"], "reading views")
+        check(visible("#guide") and not visible("#paper") and visible("#route a"), "initial guide")
+        for width in (1360, 390, 320):
+            size("guide", width)
+        fit(1360)
+        check(page.evaluate("""()=>{
+  const q=s=>[...document.querySelectorAll(s)],dest=a=>document.getElementById(a.hash.slice(1));
+  const picks=q('#picks a'),marked=q('.unit:has(.en mark,.side)'),chapters=q('.toc-link.l1');
+  return q('#route a').length===(chapters.length||q('.toc-link').length)
+    && q('#route a').every(a=>dest(a)?.dataset.section===a.querySelector('span').textContent)
+    && picks.length<=4 && !!picks.length===!!marked.length
+    && picks.every(a=>dest(a)?.querySelector('.en')?.textContent===a.querySelector('span').textContent);
+}"""), "guide targets")
+        if page.evaluate("()=>!!JSON.parse(document.querySelector('#paper-data').textContent).intro"):
+            check(visible("#intro dd"), "visible introduction")
+        click("#begin")
+        check(visible("#paper") and not visible("#guide"), "begin reading")
+        click("#guideTab")
+        for selector in ("#route a", "#picks a"):
+            link = find(selector).first
+            if link.count():
+                target = link.get_attribute("href")
+                link.click()
+                check(visible("#paper") and not visible("#guide") and
+                      page.evaluate("id=>document.activeElement.id===id", target[1:]), "guide jump "+target)
+                click("#guideTab")
+        click("#begin")
+        check(visible("#paper") and not visible("#guide"), "continue reading")
         c = report["content"] = page.evaluate(r"""()=>{
   const d=JSON.parse(document.querySelector('#paper-data').textContent),q=s=>[...document.querySelectorAll(s)],us=d.blocks.flatMap(b=>b.units||[]),ids=q('[id]').map(x=>x.id);
   // The input determines whether a scan is required. A broken viewer can also have zero images.
@@ -54,21 +100,20 @@ def inspect(browser, path):
   const linked=q('[data-jump],[data-ref],a.toc-link').filter(x=>!document.getElementById(x.dataset.jump||x.dataset.ref||x.hash.slice(1))).map(x=>x.dataset.jump||x.dataset.ref||x.hash);
   const serial=q('.unit').every((x,i)=>x.querySelector('.en').textContent===us[i].en&&x.querySelector('.zh').textContent===us[i].zh);
   return {paragraphs:q('article').length,units:q('.unit').length,serial,expect:us.length,marks:q('.en mark').length,expectMarks:us.reduce((a,v)=>a+(v.marks||[]).length,0),
-  notes:q('aside').length,linked,duplicates:ids.length-new Set(ids).size,scans:q('.viewer img').length,expectScans,scanControls,imgs:imgs.map(x=>x.naturalWidth),tableRows:q('table').map(t=>t.rows.length),refs:q('.end li').length,headings:q('.toc-link').length};
+  notes:q('aside').length,expectNotes:us.filter(u=>u.note).length,linked,duplicates:ids.length-new Set(ids).size,scans:q('.viewer img').length,expectScans,scanControls,imgs:imgs.map(x=>x.naturalWidth),tableRows:q('table').map(t=>t.rows.length),refs:q('.end li').length,headings:q('.toc-link').length};
 }""")
         check(c["units"] == c["expect"] and c["serial"], "text order")
         check(not c["duplicates"] and not c["linked"], "broken anchors")
+        check(c["notes"] == c["expectNotes"], "note count")
         check(c["marks"] == c["expectMarks"], "mark count")
         check(all(n > 0 for n in c["imgs"]), "empty image")
 
-        for width in (1360, 1024, 881, 840, 640, 520, 390, 375, 320):
+        for width in (1360, 1300, 1299, 1024, 881, 840, 640, 520, 390, 375, 320):
             size("read", width)
             if width in (1360, 390):
                 design = page.evaluate(r"""()=>{
   const style=s=>getComputedStyle(document.querySelector(s));
   const en=style('.unit .en'),zh=style('.unit .zh'),bar=style('#bar'),wide=innerWidth===1360;
-  const unit=document.querySelector('.unit');
-  const share=unit.querySelector('.copy').offsetWidth/unit.offsetWidth;
   return {
    paper:style('body').backgroundColor==='rgb(250, 249, 245)'&&en.color==='rgb(34, 34, 34)',
    mast:style('.mast').backgroundColor==='rgb(29, 29, 31)',
@@ -77,7 +122,7 @@ def inspect(browser, path):
    translation:zh.fontSize==='19.5px'&&Math.abs(parseFloat(zh.lineHeight)-19.5*(wide?1.92:1.87))<.05,
    marks:style('mark.thesis').backgroundColor==='rgb(255, 235, 153)'&&style('mark.term').color!==style('mark.risk').color&&
          style('mark.risk').textDecorationStyle==='dotted'&&style('mark.condition').textDecorationLine==='underline',
-   columns:wide?share>.60&&share<.70:share>.99
+   column:Math.abs(parseFloat(en.width)-(wide?704:314))<1
   };
 }""")
                 for name, ok in design.items():
@@ -87,18 +132,24 @@ def inspect(browser, path):
         find(".trans").first.click()
         translations = find(".unit .zh:visible")
         check(translations.count() == 1, "open")
-        for mode, count in (("both", c["units"]), ("focus", 0), ("read", 1)):
-            click(f'button[data-mode="{mode}"]')
-            check(translations.count() == count, mode)
-            if mode == "both":
-                size("both", 390)
-                fit(1360)
-            if mode == "focus":
-                check(not find("aside:visible").count(), "focus hides notes")
-        click("#hilite")
-        check(page.evaluate("()=>document.documentElement.classList.contains('plain')"), "highlights")
-        click("#hilite")
         click("#layout")
+        click("#allZh")
+        escape()
+        check(translations.count() == c["units"], "all translations")
+        size("both", 1360)
+        size("both", 390)
+        fit(1360)
+        click("#layout")
+        click("#allZh")
+        check(translations.count() == 1, "restore individual translation")
+        if c["notes"]:
+            click("#notes")
+            check(not find(".side:visible").count(), "hide notes")
+            click("#notes")
+            check(find("aside:visible").count() == c["notes"], "restore notes")
+        click("#light")
+        check(page.evaluate("()=>document.documentElement.classList.contains('plain')"), "highlights")
+        click("#light")
         click('[data-lh="2.05"]')
         for _ in range(40):
             if not page.is_enabled("#more"):
@@ -212,7 +263,7 @@ def inspect(browser, path):
                 hit = find("#page").bounding_box()
                 check(0 <= hit["y"] < 150, "sticky")
                 y = page.evaluate("()=>scrollY")
-                page.mouse.click(hit["x"] + hit["width"]/2, hit["y"] + hit["height"]/2)
+                click_sticky("#page")
                 check(abs(page.evaluate("()=>scrollY") - y) < 2, "scan displaced reading position")
                 check(find(".viewer img:visible").evaluate(
                     "(el,i)=>el===document.querySelectorAll('.viewer img')[+i-1]", end.get_attribute("data-refpage")),
@@ -239,6 +290,10 @@ def inspect(browser, path):
         find(".unit").nth(c["units"]//2).evaluate("e=>e.scrollIntoView({block:'start'})")
         page.wait_for_timeout(390)
         old = page.evaluate("()=>scrollY")
+        click_sticky("#guideTab")
+        check(visible("#guide") and not visible("#paper"), "return to guide")
+        click_sticky("#readTab")
+        check(abs(page.evaluate("()=>scrollY") - old) < 15 and translations.count() == 1, "resume from guide")
         page.reload(wait_until="load")
         page.evaluate("()=>document.fonts.ready")
         page.wait_for_timeout(250)

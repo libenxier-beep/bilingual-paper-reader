@@ -4,10 +4,15 @@
   "issue": "原创演示 · 非研究结果",
   "title": "What Counts as Reading?",
   "zh": "怎样才算读过？",
+  "intro": [
+    "读完摘要，学生记得结论，却说不出作者为什么选了这个对照组。",
+    "怎样检验自己是否读懂了作者的比较方法？",
+    "合上论文，试着解释换一个对照组可能怎样改变结论。"
+  ],
   "blocks": [
     {
       "h": 1,
-      "no": "00",
+      "no": "",
       "en": "Abstract",
       "zh": "摘要"
     },
@@ -31,10 +36,27 @@
       ]
     },
     {
+      "h": 1,
+      "no": "1",
+      "en": "A simple test",
+      "zh": "一个简单的检验"
+    },
+    {
       "units": [
         {
           "en": "We propose a simple test. Close the paper and explain how a different choice might change the conclusion.",
-          "zh": "我们提出一个简单的检验方法。合上论文，解释一下换个选择可能会怎样改变结论。"
+          "zh": "我们提出一个简单的检验方法。合上论文，解释一下换个选择可能会怎样改变结论。",
+          "marks": [
+            [
+              "thesis",
+              "explain how a different choice might change the conclusion"
+            ]
+          ],
+          "note": {
+            "kind": "thesis",
+            "title": "试着换个对照组",
+            "text": "和不阅读的学生比，差异可能来自阅读本身。换成阅读时长相同的晚读组，才能进一步讨论时段的影响。"
+          }
         }
       ]
     }
