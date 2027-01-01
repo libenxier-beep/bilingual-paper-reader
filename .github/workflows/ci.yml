@@ -23,3 +23,16 @@ jobs:
         env:
           TRIAL_KIND: ${{ matrix.kind }}
         run: .\.github\reader-trial\host.ps1
+      - name: Collect synthetic outputs
+        if: always()
+        shell: powershell
+        env:
+          TRIAL_KIND: ${{ matrix.kind }}
+        run: .\.github\reader-trial\collect.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trial-${{ matrix.kind }}
+          path: ${{ runner.temp }}/trial-result
+          retention-days: 3
+          if-no-files-found: ignore

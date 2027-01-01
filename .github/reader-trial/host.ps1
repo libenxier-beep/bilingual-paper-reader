@@ -32,7 +32,7 @@ if ($env:TRIAL_KIND -eq 'container') {
         $value = [Environment]::GetEnvironmentVariable($key)
         if ($value) { $ps.EnvironmentVariables[$key] = $value }
     }
-    $ps.EnvironmentVariables['PATH'] = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
+    $ps.EnvironmentVariables['PATH'] = "$env:SystemRoot\System32;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
     $ps.EnvironmentVariables['USERPROFILE'] = $homeDir
     $ps.EnvironmentVariables['HOME'] = $homeDir
     $ps.EnvironmentVariables['LOCALAPPDATA'] = "$homeDir\AppData\Local"

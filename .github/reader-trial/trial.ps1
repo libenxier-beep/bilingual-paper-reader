@@ -23,5 +23,21 @@ foreach ($program in @('Google\Chrome\Application\chrome.exe','Microsoft\Edge\Ap
     }
 }
 Write-Output 'TRIAL starting agent commands'
-& "$PSScriptRoot\agent.ps1"
-if (!$?) {throw 'Agent command failed'}
+try {
+    & "$PSScriptRoot\agent.ps1"
+    if (!$?) {throw 'Agent command failed'}
+} finally {
+    $evidence = "$base\proof"
+    New-Item -Path $evidence -ItemType Directory -Force | Out-Null
+    foreach ($place in @($base,"$base\job")) {
+        if (!(Test-Path -LiteralPath $place)) { continue }
+        $dest = if ($place -eq $base) { $evidence } else { "$evidence\job" }
+        New-Item -Path $dest -ItemType Directory -Force | Out-Null
+        Get-ChildItem -LiteralPath $place -File |
+            Where-Object { $_.Extension -in '.jpg','.html','.json','.jsonl' -and !($_.Attributes -band [IO.FileAttributes]::ReparsePoint) } |
+            Copy-Item -Destination $dest
+    }
+    Write-Output 'TRIAL collected evidence'
+    Get-ChildItem -LiteralPath $evidence -Recurse -File -Filter '*.html' |
+        ForEach-Object {Write-Output ("TRIAL SHA256 " + $_.Name + " " + (Get-FileHash -LiteralPath $_.FullName).Hash)}
+}
