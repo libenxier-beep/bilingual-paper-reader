@@ -243,7 +243,19 @@ with sync_playwright() as pw:
                 page.keyboard.press('Escape')
             page.click('#page')
             assert page.locator('.viewer img:visible').evaluate('async e=>{await e.decode();return e.naturalHeight>1400}')
+            for enlarged in (True,False):
+                page.click('#zoom')
+                viewer=page.locator('.viewer')
+                assert viewer.evaluate('e=>e.classList.contains("zoom")')==enlarged
+                viewer.evaluate('e=>{e.scrollTop=e.scrollHeight;e.scrollLeft=e.scrollWidth}')
+                page.wait_for_timeout(180)
+                assert viewer.evaluate('e=>{const im=e.querySelector("img"),r=im.getBoundingClientRect(),box=e.getBoundingClientRect();return r.bottom<=box.bottom+1&&r.right<=box.right+1&&r.bottom>box.top&&r.right>box.left}')
+            print('Scan bottom right reachable, zoom and fit',width)
             if width==1360:
+                page.set_viewport_size({'width':1360,'height':1740})
+                viewer.evaluate('e=>{e.scrollTop=0;e.scrollLeft=0}')
+                page.wait_for_timeout(200)
+                assert viewer.evaluate('e=>e.scrollHeight<=e.clientHeight+1')
                 page.locator('.viewer img:visible').screenshot(path='page.jpg',quality=94)
             page.keyboard.press('Escape')
             page.close()
