@@ -1,8 +1,6 @@
 # Bilingual Paper Reader · 英文论文精读
 
-简体中文 · [English](README.en.md)　｜　[快速上手](https://libenxier-beep.github.io/bilingual-paper-reader/zh/) · [English quickstart](https://libenxier-beep.github.io/bilingual-paper-reader/en/)
-
-**Bilingual Paper Reader** 是一款开源 Agent Skill，把英文论文 PDF 制作成一个可离线阅读的英中双语 HTML 文件。英文正文居中，点一段看一段中文译文，遇到图表和公式可以随时翻回原页。
+**Bilingual Paper Reader** 是一款面向中文读者的开源 Agent Skill，把英文论文 PDF 制作成一个可离线阅读的英中双语 HTML 文件。英文正文居中，点一段看一段中文译文，遇到图表和公式可以随时翻回原页。
 
 **把 PDF 和下面这句话一起发给能运行本地命令的 Agent。** 已经装过也可以直接用。
 
@@ -10,7 +8,7 @@
 请从 https://github.com/libenxier-beep/bilingual-paper-reader 安装或复用 skills/bilingual-paper-reader，按 SKILL.md 自动检查环境，缺什么就补什么，然后把附件 PDF 做成可离线阅读的英中双语精读 HTML，保留原文、图表和原页，验收通过后交付。
 ```
 
-**[立即在线试读 ↗](https://libenxier-beep.github.io/bilingual-paper-reader/demo.html#u01)** · [![Reader CI](https://github.com/libenxier-beep/bilingual-paper-reader/actions/workflows/ci.yml/badge.svg)](https://github.com/libenxier-beep/bilingual-paper-reader/actions/workflows/ci.yml) · [下载离线示例](https://github.com/libenxier-beep/bilingual-paper-reader/raw/refs/heads/main/docs/demo.html) · [安装说明](#安装) · [Skill 源码](skills/bilingual-paper-reader/SKILL.md)
+**[立即在线试读 ↗](https://libenxier-beep.github.io/bilingual-paper-reader/demo.html#u01)** · [![Reader CI](https://github.com/libenxier-beep/bilingual-paper-reader/actions/workflows/ci.yml/badge.svg)](https://github.com/libenxier-beep/bilingual-paper-reader/actions/workflows/ci.yml) · [下载离线示例](https://github.com/libenxier-beep/bilingual-paper-reader/raw/refs/heads/main/docs/demo.html) · [快速上手](https://libenxier-beep.github.io/bilingual-paper-reader/zh/) · [安装说明](#安装) · [Skill 源码](skills/bilingual-paper-reader/SKILL.md)
 
 [设计哲学](#设计哲学) · [实读展示](#论文实读) · [在线体验](#在线体验) · [使用说明](#使用说明) · [常见问题](#常见问题) · [整体架构](#整体架构) · [工程设计](#工程设计) · [验证与开发](#验证与开发)
 
@@ -103,7 +101,7 @@
 
 ### 支持哪些语言？
 
-输入是英文论文 PDF，正文保留英文，译文、导读、旁注和阅读器界面使用简体中文。英文版使用说明也列出了按钮对应的中文名称。
+输入是英文论文 PDF，正文保留英文，译文、导读、旁注和阅读器界面使用简体中文。
 
 ### 制作和阅读都能离线吗？
 

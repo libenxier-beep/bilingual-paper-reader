@@ -185,26 +185,6 @@ class Cases(unittest.TestCase):
         template=(root/'assets/reader.html').read_text(encoding='utf8')
         self.assertNotRegex(template,r"""(?i)<template\b[^>]*\bid\s*=\s*['"]?prompt\b|复制\s*Prompt|template#prompt""")
 
-    def test_bilingual_public_docs(self):
-        from html import unescape
-        skill=Path(__file__).resolve().parents[1]
-        repo=skill.parent.parent
-        if skill.parent.name!='skills' or not (repo/'docs/demo-data.json').is_file():
-            self.skipTest('standalone skill without the public site')
-        zh=(repo/'README.md').read_text(encoding='utf8')
-        en=(repo/'README.en.md').read_text(encoding='utf8')
-        # Keep executable examples and screenshots aligned without prescribing the prose.
-        for pattern in (r'```sh\n(.*?)```',r'!\[[^\]]*\]\(([^)]+)\)'):
-            expected=re.findall(pattern,zh,re.S)
-            self.assertTrue(expected)
-            self.assertEqual(expected,re.findall(pattern,en,re.S))
-        for lang,body,other in [('zh',zh,'README.en.md'),('en',en,'README.md')]:
-            self.assertIn(f']({other})',body)
-            page=(repo/'docs'/lang/'index.html').read_text(encoding='utf8')
-            prompt=re.search(r'```text\n(.*?)\n```',body,re.S)
-            self.assertIsNotNone(prompt)
-            self.assertIn(prompt[1],unescape(page))
-
     def test_document_examples(self):
         refs=Path(__file__).resolve().parents[1]/'references'
         source=(refs/'source.md').read_text(encoding='utf8')
