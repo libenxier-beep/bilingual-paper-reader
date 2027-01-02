@@ -34,16 +34,18 @@ def inspect(browser, path):
   const rect=x=>x.getBoundingClientRect();
   const boxes=[...document.querySelectorAll('h1,.cover p,.author,.imprint i,.modes,h2,.sub,aside,.en,.zh,figure,.toc-link,#bar .options,#guide a,#intro dd,.trans')].filter(x=>x.offsetWidth>0&&(rect(x).left< -1||rect(x).right>innerWidth+1)).map(x=>x.id||x.className||x.tagName);
   const guide=document.querySelector('#paper').hidden;
-  const centered=guide||[...document.querySelectorAll('.unit .en')].every(x=>x.offsetWidth&&Math.abs(rect(x).left+rect(x).right-innerWidth)<=2);
+  const zh=document.documentElement.dataset.mode==='zh';
+  const centered=guide||[...document.querySelectorAll(zh?'.unit .zh':'.unit .en')].every(x=>x.offsetWidth&&Math.abs(rect(x).left+rect(x).right-innerWidth)<=2);
   const stacked=innerWidth<1300||parseFloat(getComputedStyle(document.querySelector('.en')).fontSize)>21.5;
   const notesFit=guide||[...document.querySelectorAll('.side')].every((x,i)=>{
+    if(zh)return !x.offsetWidth;
     const r=rect(x),body=rect(x.parentElement.querySelector('.copy'));
     if(!r.width||r.bottom>rect(x.parentElement).bottom+1)return false;
     if(stacked)return r.top>=body.bottom-1&&rect(x.querySelector('summary')).height>0;
     return x.open&&(i%2?r.left>=body.right:r.right<=rect(x.parentElement.querySelector('.trans')).left);
   });
   const mode=document.querySelector('.modes').getBoundingClientRect(),options=document.querySelector('.options').getBoundingClientRect();
-  return {w:innerWidth,overflow,centered,notesFit,boxes:boxes.slice(0,4),toolsOverlap:Math.round(Math.max(0,mode.right-options.left)),tableScroll:[...document.querySelectorAll('.scrolltable')].map(x=>x.scrollWidth-x.clientWidth)};
+  return {w:innerWidth,overflow,centered,notesFit,boxes:boxes.slice(0,4),toolsOverlap:Math.round(Math.max(0,mode.right-options.left,rect(document.querySelector('#toc')).right-mode.left)),tableScroll:[...document.querySelectorAll('.scrolltable')].map(x=>x.scrollWidth-x.clientWidth)};
 }""")
         report["stack"].append(dict(label=mode, **layout))
         check(layout["centered"], f"{mode} {width} off-center text")
@@ -62,7 +64,7 @@ def inspect(browser, path):
     try:
         page.goto(path.resolve().as_uri(), wait_until="load")
         page.evaluate("()=>document.fonts.ready")
-        check(find(".modes button").all_text_contents() == ["导读", "精读"], "reading views")
+        check(find(".modes button").all_text_contents() == ["导读", "精读", "纯中文"], "reading views")
         check(visible("#guide") and not visible("#paper") and visible("#route a"), "initial guide")
         for width in (1360, 390, 320):
             size("guide", width)
@@ -138,6 +140,20 @@ def inspect(browser, path):
         check(translations.count() == c["units"], "all translations")
         size("both", 1360)
         size("both", 390)
+        click("#zhTab")
+        check(translations.count() == c["units"] and not find(".unit .en:visible,.trans:visible,.side:visible").count(), "Chinese text only")
+        check(page.evaluate("""()=>[...document.querySelectorAll('#paper .zh')].every(t=>t.textContent.trim()&&t.offsetWidth)
+          &&[...document.querySelectorAll('#paper h2 small,.sub small')].every(t=>t.offsetWidth&&!t.previousElementSibling.offsetWidth)"""), "Chinese content and headings")
+        for width in (1360, 390, 320):
+            size("zh", width)
+        click("#layout")
+        check(not visible("#allZh") and not visible("#light") and not visible("#notes"), "Chinese settings")
+        escape()
+        page.reload()
+        page.evaluate("()=>document.fonts.ready")
+        check(visible("#zhTab[aria-pressed=true]") and translations.count() == c["units"], "resume Chinese")
+        click("#readTab")
+        check(translations.count() == c["units"] and find(".unit .en").first.is_visible(), "preserve bilingual setting")
         fit(1360)
         click("#layout")
         click("#allZh")
@@ -159,6 +175,10 @@ def inspect(browser, path):
         escape()
         for width in (1360, 840, 390, 320):
             size("large", width)
+        click("#zhTab")
+        size("zh-large", 320)
+        click("#readTab")
+        check(translations.count() == 1, "preserve individual translations")
         click("#layout")
         click("#allZh")
         if c["notes"]:
